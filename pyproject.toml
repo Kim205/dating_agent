@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dating-agent"
+version = "0.1.0"
+description = "Trợ lý hẹn hò: soạn nháp bằng giọng văn của bạn, bạn duyệt, đánh giá tương hợp"
+requires-python = ">=3.10"
+dependencies = [
+  "anthropic>=2.23",
+  "pydantic>=2.7",
+  "PyYAML>=6.0",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+dating-agent = "dating_agent.cli:main"
+
+[tool.setuptools]
+packages = ["dating_agent"]

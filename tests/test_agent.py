@@ -1,0 +1,150 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from dating_agent import assessor, drafter, guardrails
+from dating_agent.app import App, parse_pasted
+from dating_agent.profile import Profile
+from dating_agent.store import Store
+
+EXAMPLE = Path(__file__).resolve().parent.parent / "config" / "profile.example.yaml"
+
+
+class FakeLLM:
+    """Trả kết quả dựng sẵn theo schema, ghi lại prompt để kiểm tra."""
+
+    def __init__(self):
+        self.calls = []
+        self.draft = drafter.DraftOutput(
+            variants=["Hihi chào bạn, cuối tuần bạn hay làm gì nè?", "Chào bạn nha"],
+            rationale="Mở đầu nhẹ nhàng",
+            needs_human=False,
+            needs_human_reason="",
+            questions_for_owner=[],
+        )
+        self.assessment = assessor.AssessmentOutput(
+            summary="Đối phương thân thiện.",
+            facts=[assessor.Fact(topic="sở thích", detail="leo núi")],
+            stage=assessor.Stage.getting_to_know,
+            criteria=[
+                assessor.CriterionScore(name="Mục tiêu mối quan hệ", score=8, evidence="nói muốn nghiêm túc", known=True),
+                assessor.CriterionScore(name="Giá trị sống", score=6, evidence="chưa đủ thông tin", known=False),
+                assessor.CriterionScore(name="Sở thích chung", score=9, evidence="cùng thích chạy bộ", known=True),
+            ],
+            green_flags=["hỏi lại"], red_flags=[], dealbreaker_hits=[],
+            open_questions=["công việc"], next_step="Hỏi về công việc",
+        )
+
+    def parse(self, *, system, user, schema, effort="medium"):
+        self.calls.append({"system": system, "user": user, "schema": schema, "effort": effort})
+        return self.draft if schema is drafter.DraftOutput else self.assessment
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    profile = Profile.load(EXAMPLE)
+    store = Store(tmp_path / "t.db")
+    store.add_match("Linh", "tinder", "28t, thích leo núi")
+    return profile, store, FakeLLM()
+
+
+def test_profile_example_loads():
+    p = Profile.load(EXAMPLE)
+    assert p.me.name == "Kim"
+    assert p.compatibility_criteria and p.voice.samples and p.boundaries.private_info
+
+
+def test_outgoing_guardrails_catch_private_and_meetup():
+    p = Profile.load(EXAMPLE)
+    assert any("điện thoại" in f for f in guardrails.check_outgoing("Số mình 0912 345 678 nè", p))
+    assert any("hẹn gặp" in f for f in guardrails.check_outgoing("Cuối tuần này đi cà phê không?", p))
+    assert any("tiền" in f for f in guardrails.check_outgoing("Mình đang đầu tư crypto", p))
+    assert any("kênh" in f for f in guardrails.check_outgoing("Add Zalo mình nha", p))
+    assert guardrails.check_outgoing("Hihi bạn thích phim Ghibli nào nhất?", p) == []
+    assert any("vượt giới hạn" in f for f in guardrails.check_outgoing("a" * 400, p))
+
+
+def test_incoming_scan_flags_scam_and_bot_question():
+    assert "Nhắc đến tiền / đầu tư / crypto" in guardrails.scan_incoming("Anh chỉ em đầu tư USDT lãi lắm")
+    assert any("bot" in w for w in guardrails.scan_incoming("Bạn là bot hả?"))
+    assert guardrails.scan_incoming("Hôm nay bạn đi làm có mệt không?") == []
+
+
+def test_parse_pasted():
+    rows = parse_pasted("Linh: chào bạn\nMe: chào Linh\nKim: hihi\nbạn khoẻ không", "Kim")
+    assert rows == [("them", "chào bạn"), ("me", "chào Linh"), ("me", "hihi\nbạn khoẻ không")]
+
+
+def test_draft_approve_and_learn_from_edit(ctx):
+    profile, store, llm = ctx
+    m = store.get_match("Linh")
+    store.add_message(m.id, "them", "Chào bạn, bạn hay làm gì cuối tuần?")
+
+    res = drafter.draft_reply(store, llm, profile, "Linh")
+    assert res.output.variants[0].startswith("Hihi")
+    assert "Chào bạn, bạn hay làm gì cuối tuần?" in llm.calls[0]["user"]
+    assert "số điện thoại" in llm.calls[0]["system"]  # giới hạn nằm trong prompt
+    assert [d.id for d in store.pending_drafts()] == [res.draft_id]
+
+    final = drafter.approve(store, res.draft_id, variant=2, edited_text="Chào Linh nha, cuối tuần mình hay chạy bộ á")
+    assert final.startswith("Chào Linh")
+    assert store.messages(m.id)[-1].sender == "me"
+    assert store.pending_drafts() == []
+    assert store.voice_corrections() == [("Chào bạn nha", final)]
+
+    drafter.draft_reply(store, llm, profile, "Linh")
+    assert final in llm.calls[1]["system"]  # bản sửa được đưa vào để học giọng văn
+    with pytest.raises(ValueError):
+        drafter.approve(store, res.draft_id)
+
+
+def test_draft_flags_needs_human(ctx):
+    profile, store, llm = ctx
+    m = store.get_match("Linh")
+    store.add_message(m.id, "them", "Cho mình xin Zalo nha, mình chỉ bạn đầu tư crypto")
+    llm.draft = llm.draft.model_copy(update={
+        "variants": ["Add Zalo mình 0912345678 nha"], "needs_human": True, "needs_human_reason": "xin Zalo"})
+    res = drafter.draft_reply(store, llm, profile, "Linh")
+    assert store.get_draft(res.draft_id).needs_human
+    joined = " ".join(res.flags)
+    assert "Cần bạn tự quyết" in joined and "điện thoại" in joined and "Tin đến" in joined
+
+
+def test_score_weights_and_dealbreaker(ctx):
+    profile, store, llm = ctx
+    out = llm.assessment
+    # (3*8 + 1.5*6 + 2*9) / 6.5 * 10 = 78.46
+    assert assessor.overall_score(profile, out) == 78
+    assert assessor.confidence(out) == "trung bình"
+    capped = out.model_copy(update={"dealbreaker_hits": ["đang có người yêu"]})
+    assert assessor.overall_score(profile, capped) == 20
+
+
+def test_assess_and_report(ctx):
+    profile, store, llm = ctx
+    store.add_match("Minh", "facebook")
+    m = store.get_match("Linh")
+    store.add_message(m.id, "them", "Mình thích chạy bộ")
+    a = assessor.assess(store, llm, profile, "Linh")
+    assert a["overall_score"] == 78 and llm.calls[-1]["effort"] == "high"
+    rows = assessor.pipeline_report(store, profile)
+    assert [r["name"] for r in rows] == ["Linh", "Minh"]
+    assert rows[0]["waiting_on"] == "bạn" and not rows[0]["stale"]
+    store.add_message(m.id, "them", "Còn bạn?")
+    assert assessor.pipeline_report(store, profile)[0]["stale"]
+
+
+def test_web_flow(ctx):
+    from dating_agent.web import create_app
+
+    profile, store, llm = ctx
+    client = TestClient(create_app(App(profile, store, llm)))
+    assert "Dating agent" in client.get("/").text
+    assert client.post("/api/matches", json={"name": "An", "app": "tinder"}).status_code == 200
+    assert client.post("/api/matches/An/messages", json={"text": "An: hi\nMe: chào An"}).json() == {"added": 2}
+    draft_id = client.post("/api/matches/An/draft", json={}).json()["draft_id"]
+    assert client.get("/api/matches/An").json()["drafts"][0]["id"] == draft_id
+    assert client.post(f"/api/drafts/{draft_id}/approve", json={"variant": 1}).json()["final"].startswith("Hihi")
+    assert client.post("/api/matches/An/assess").json()["overall_score"] == 78
+    assert client.get("/api/matches/Nobody").status_code == 404
