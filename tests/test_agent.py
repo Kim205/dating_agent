@@ -22,6 +22,7 @@ class FakeLLM:
             needs_human=False,
             needs_human_reason="",
             questions_for_owner=[],
+            info_categories_used=[],
         )
         self.assessment = assessor.AssessmentOutput(
             summary="Đối phương thân thiện.",
@@ -264,3 +265,49 @@ def test_match_notes_reach_prompt(ctx):
     store.set_match_notes("Linh", "Inside joke: con mèo béo ở quán cafe")
     drafter.draft_reply(store, llm, profile, "Linh")
     assert "con mèo béo" in llm.calls[-1]["user"]
+
+
+def test_privacy_rules_lead_the_prompt(ctx):
+    profile, store, llm = ctx
+    drafter.draft_reply(store, llm, profile, "Linh")
+    system = llm.calls[-1]["system"]
+    assert "ƯU TIÊN CAO NHẤT" in system and "Chỉ được gửi khi có chỉ dẫn cụ thể của bạn." in system
+    assert system.index("QUY TẮC BẢO MẬT") < system.index("# Giọng văn")
+    assert "ủy quyền, không phải Kim thật" in system
+    assert "privacy" not in profile.to_prompt_yaml()
+
+
+def test_info_permissions_by_level(ctx):
+    from dating_agent.profile import InfoPermission
+    profile, store, llm = ctx
+    assert InfoPermission(topic="x", levels={"a": "Hạn chế", "b": "duyệt"}).levels == {"a": "limited", "b": "approve"}
+    with pytest.raises(ValueError):
+        InfoPermission(topic="x", levels={"a": "maybe"})
+    assert profile.permission("Áp lực thực sự", "strangers") == "deny"
+    assert profile.permission("áp lực thực sự", "getting_to_know") == "approve"
+    assert profile.permission("Áp lực thực sự", "unknown_level") == "approve"  # mặc định an toàn
+
+    drafter.draft_reply(store, llm, profile, "Linh")
+    assert "[Không: tuyệt đối không dùng] Áp lực thực sự; Thông tin nội bộ công ty" in llm.calls[-1]["system"]
+
+    # Mô hình khai báo đã dùng loại thông tin bị cấm ở mức người lạ -> code chặn.
+    llm.draft = llm.draft.model_copy(update={"info_categories_used": ["Áp lực thực sự"]})
+    res = drafter.draft_reply(store, llm, profile, "Linh")
+    assert store.get_draft(res.draft_id).needs_human and res.flags[0].startswith("VI PHẠM")
+
+    store.set_match_level("Linh", "getting_to_know")
+    res = drafter.draft_reply(store, llm, profile, "Linh")
+    assert store.get_draft(res.draft_id).needs_human and res.flags[0].startswith("Cần bạn duyệt")
+
+    llm.draft = llm.draft.model_copy(update={"info_categories_used": ["Sở thích thông thường"]})
+    res = drafter.draft_reply(store, llm, profile, "Linh")
+    assert not store.get_draft(res.draft_id).needs_human
+
+
+def test_feelings_and_commitments_flagged():
+    p = Profile.load(EXAMPLE)
+    for t in ["T cần m", "T chỉ có thể tâm sự với m", "M là người quan trọng nhất với t", "T thất vọng về m",
+              "T muốn gặp m", "T tha thứ cho m"]:
+        assert any("tình cảm" in f for f in guardrails.check_outgoing(t, p)), t
+    assert any("cam kết" in f for f in guardrails.check_outgoing("Ok t hứa", p))
+    assert guardrails.check_outgoing("Để t xem lịch đã", p) == []

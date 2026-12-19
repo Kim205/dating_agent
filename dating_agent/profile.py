@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Me(BaseModel):
@@ -134,6 +134,59 @@ class RelationshipLevel(BaseModel):
         return "\n\n".join(parts)
 
 
+class PrivacySection(BaseModel):
+    title: str
+    items: list[str] = Field(default_factory=list)
+    note: str = ""
+
+
+class Privacy(BaseModel):
+    """Quy tắc bảo mật: ưu tiên cao hơn mọi quy tắc tính cách, phong cách, mức quan hệ."""
+
+    sections: list[PrivacySection] = Field(default_factory=list)
+
+    def to_prompt(self) -> str:
+        out = []
+        for i, sec in enumerate(self.sections, 1):
+            body = "\n".join(f"- {x}" for x in sec.items)
+            out.append(f"{i}. {sec.title}\n{body}" + (f"\n{sec.note}" if sec.note else ""))
+        return "\n\n".join(out)
+
+
+# Quyền dùng một loại thông tin ở một mức quan hệ.
+PERMISSIONS = {
+    "allow": "Có: dùng thoải mái",
+    "limited": "Hạn chế: chỉ nhắc nhẹ, ngắn, khi phù hợp",
+    "selective": "Chọn lọc: chỉ phần đã thành quan điểm chính thức của chủ nhân",
+    "approve": "Duyệt: chủ nhân phải trực tiếp xác nhận nội dung trước khi gửi",
+    "deny": "Không: tuyệt đối không dùng",
+}
+_ALIASES = {"có": "allow", "co": "allow", "hạn chế": "limited", "han che": "limited", "chọn lọc": "selective",
+            "chon loc": "selective", "duyệt": "approve", "duyet": "approve", "không": "deny", "khong": "deny"}
+
+
+class InfoPermission(BaseModel):
+    """Một dòng trong bảng phân loại quyền sử dụng thông tin."""
+
+    topic: str
+    levels: dict[str, str] = Field(default_factory=dict)  # level id -> allow/limited/selective/approve/deny
+
+    @field_validator("levels")
+    @classmethod
+    def _normalize(cls, v: dict[str, str]) -> dict[str, str]:
+        out = {}
+        for k, val in v.items():
+            key = _ALIASES.get(str(val).strip().lower(), str(val).strip().lower())
+            if key not in PERMISSIONS:
+                raise ValueError(f"Quyền '{val}' không hợp lệ, dùng: {', '.join(PERMISSIONS)} hoặc Có/Hạn chế/Chọn lọc/Duyệt/Không")
+            out[k] = key
+        return out
+
+    def for_level(self, level_id: str | None) -> str:
+        # Không khai báo cho mức này thì coi như phải duyệt (an toàn).
+        return self.levels.get(level_id or "", "approve")
+
+
 class Boundaries(BaseModel):
     private_info: list[str] = Field(default_factory=list)
     escalate_topics: list[str] = Field(default_factory=list)
@@ -148,6 +201,8 @@ class Profile(BaseModel):
     voice: Voice = Field(default_factory=Voice)
     personality: Personality = Field(default_factory=Personality)
     relationship_levels: list[RelationshipLevel] = Field(default_factory=list)
+    privacy: Privacy = Field(default_factory=Privacy)
+    info_permissions: list[InfoPermission] = Field(default_factory=list)
     boundaries: Boundaries = Field(default_factory=Boundaries)
 
     @classmethod
@@ -162,8 +217,22 @@ class Profile(BaseModel):
                 return lv
         return self.relationship_levels[0] if self.relationship_levels else None
 
+    def permissions_prompt(self, level_id: str | None) -> str:
+        if not self.info_permissions:
+            return ""
+        groups: dict[str, list[str]] = {}
+        for row in self.info_permissions:
+            groups.setdefault(row.for_level(level_id), []).append(row.topic)
+        return "\n".join(f"- [{PERMISSIONS[k]}] {'; '.join(groups[k])}" for k in PERMISSIONS if k in groups)
+
+    def permission(self, topic: str, level_id: str | None) -> str | None:
+        for row in self.info_permissions:
+            if row.topic.strip().lower() == topic.strip().lower():
+                return row.for_level(level_id)
+        return None
+
     def to_prompt_yaml(self, *, include_voice: bool = True) -> str:
         # Tính cách được đưa vào prompt riêng, kèm quy tắc không tiết lộ.
-        exclude = {"personality", "relationship_levels"} | (set() if include_voice else {"voice"})
+        exclude = {"personality", "relationship_levels", "privacy", "info_permissions"} | (set() if include_voice else {"voice"})
         data = self.model_dump(exclude=exclude)
         return yaml.safe_dump(data, allow_unicode=True, sort_keys=False)

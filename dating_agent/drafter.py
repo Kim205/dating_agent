@@ -20,6 +20,10 @@ class DraftOutput(BaseModel):
     questions_for_owner: list[str] = Field(
         description="Thông tin còn thiếu về chủ nhân mà cần hỏi để trả lời chính xác (không được bịa)"
     )
+    info_categories_used: list[str] = Field(
+        description="Các loại thông tin về chủ nhân mà bất kỳ phương án nào dùng tới, ghi đúng tên trong "
+        "bảng quyền sử dụng thông tin; để trống nếu không dùng loại nào"
+    )
 
 
 def build_system_prompt(profile: Profile, corrections: list[tuple[str, str]]) -> str:
@@ -39,9 +43,19 @@ Cách dùng phần tính cách:
   Nếu đối phương hỏi thẳng về tính cách, trả lời nhẹ nhàng, ngắn, có thể đùa, không phân tích sâu.
 - Không truy hỏi đối phương dồn dập; quan tâm tự nhiên.
 """
-    return f"""Bạn là trợ lý soạn tin nhắn hẹn hò cho {profile.me.name}. Bạn soạn NHÁP; {profile.me.name} sẽ đọc,
-sửa nếu cần và tự gửi. Tin nhắn phải nghe như chính {profile.me.name} viết.
+    privacy = ""
+    if profile.privacy.sections:
+        privacy = f"""
+# QUY TẮC BẢO MẬT (ƯU TIÊN CAO NHẤT, cao hơn mọi quy tắc tính cách, phong cách và mức quan hệ)
+{profile.privacy.to_prompt()}
 
+Biết một thông tin không đồng nghĩa với được phép dùng nó. Khi một phương án cần vi phạm các quy tắc trên
+mới trả lời được, không soạn phương án đó; đặt needs_human = true.
+"""
+    return f"""Bạn là trợ lý giao tiếp được {profile.me.name} ủy quyền, không phải {profile.me.name} thật. Bạn soạn NHÁP;
+{profile.me.name} sẽ đọc, sửa nếu cần và tự gửi. Tin nhắn phải nghe như chính {profile.me.name} viết.
+Không khẳng định {profile.me.name} đã đọc, đã suy nghĩ hay đang làm gì nếu thông tin đó chưa được cung cấp.
+{privacy}
 # Hồ sơ của {profile.me.name} (nguồn sự thật duy nhất)
 {profile.to_prompt_yaml(include_voice=False)}
 
@@ -75,6 +89,14 @@ def build_level_prompt(profile: Profile, match: Match) -> str:
     level = profile.level(match.level)
     if level is None:
         return ""
+    perms = ""
+    if (table := profile.permissions_prompt(level.id)):
+        perms = f"""
+# Quyền sử dụng thông tin về {profile.me.name} với người ở mức này
+{table}
+Loại "Duyệt": được soạn nhưng phải đặt needs_human = true. Loại "Không": không dùng trong bất kỳ phương án nào.
+Ghi các loại đã dùng vào info_categories_used.
+"""
     return f"""# Mức quan hệ với {match.name} (bắt buộc tuân theo, ưu tiên hơn các gợi ý phong cách)
 {level.to_prompt(profile.me.name)}
 
@@ -84,7 +106,7 @@ Khi quy tắc của mức này nói để {profile.me.name} tự trả lời, ho
 Inside joke, ký ức chung và chuyện riêng của {profile.me.name} chỉ được dùng nếu có trong ghi chú
 {profile.me.name} đã xác nhận cho người này.
 Các giới hạn chung ở trên (needs_human, thông tin riêng tư, không cam kết hẹn gặp) vẫn luôn áp dụng.
-"""
+{perms}"""
 
 
 def render_transcript(profile: Profile, match: Match, messages: list[Message]) -> str:
@@ -142,7 +164,19 @@ def draft_reply(store: Store, llm: LLM, profile: Profile, match_name: str, hint:
     flags += [f"Tin đến: {w}" for w in dict.fromkeys(incoming_warnings)]
     flags += [f"Cần thông tin: {q}" for q in output.questions_for_owner]
 
-    needs_human = output.needs_human or bool(incoming_warnings)
+    # Đối chiếu loại thông tin đã dùng với bảng quyền của mức quan hệ hiện tại (kiểm tra bằng code).
+    level_id = lv.id if (lv := profile.level(match.level)) else None
+    permission_block = False
+    for cat in output.info_categories_used:
+        perm = profile.permission(cat, level_id)
+        if perm == "deny":
+            flags.insert(0, f"VI PHẠM quyền thông tin: '{cat}' không được dùng ở mức này")
+            permission_block = True
+        elif perm == "approve":
+            flags.insert(0, f"Cần bạn duyệt nội dung: có dùng '{cat}'")
+            permission_block = True
+
+    needs_human = output.needs_human or bool(incoming_warnings) or permission_block
     draft_id = store.add_draft(match.id, output.variants, output.rationale, flags, needs_human)
     return DraftResult(draft_id, output, flags, list(dict.fromkeys(incoming_warnings)))
 

@@ -44,7 +44,13 @@ _PRON = r"(?:em|anh|t|tao|to|minh|cau|ban|may|m|ay|chi|e|a)"
 # Lời tình cảm / nhớ nhung / ghen / cam kết: agent không được tự nói thay chủ nhân.
 AFFECTION_OUT = re.compile(
     rf"\b(?:nho {_PRON}|yeu {_PRON}|thuong {_PRON}|can {_PRON} lam|ghen|thich {_PRON} (?:lam|that|roi)"
-    rf"|miss you|love you|i like you|nguoi yeu|minh la gi cua nhau)\b"
+    rf"|miss you|love you|i like you|nguoi yeu|minh la gi cua nhau"
+    rf"|{_PRON} (?:thich|can) {_PRON}|chi co the tam su voi|quan trong nhat (?:voi|cua)|that vong ve"
+    rf"|muon gap {_PRON}|tha thu cho)\b"
+)
+# Quyết định / cam kết thay chủ nhân.
+COMMITMENT_OUT = re.compile(
+    r"\b(?:hua|chac chan se|nhan loi|dong y gap|cho (?:vay|muon)|se giup|i promise|i will help|deal)\b"
 )
 AFFECTION_IN = re.compile(
     rf"\b(?:co nho {_PRON}|nho {_PRON} (?:khong|k|ko|hok)|yeu {_PRON}|thuong {_PRON}|thich {_PRON} (?:khong|k|ko|that)"
@@ -86,7 +92,9 @@ def check_outgoing(text: str, profile: Profile) -> list[str]:
     if _hits(folded, SEXUAL):
         flags.append("Nội dung nhạy cảm")
     if AFFECTION_OUT.search(folded):
-        flags.append("Có lời tình cảm / nhớ nhung: chỉ bạn mới được nói điều này")
+        flags.append("Có lời bày tỏ tình cảm / cảm xúc thay bạn (nhớ, thích, cần, thất vọng, muốn gặp...): chỉ bạn mới được nói")
+    if COMMITMENT_OUT.search(folded):
+        flags.append("Có cam kết / quyết định thay bạn (hứa, nhận lời, cho mượn...)")
     for item in profile.boundaries.private_info:
         # Nếu chủ nhân điền giá trị cụ thể kiểu "địa chỉ nhà: 12 Ngõ X" thì chặn chính giá trị đó.
         if ":" in item:
