@@ -311,3 +311,11 @@ def test_feelings_and_commitments_flagged():
         assert any("tình cảm" in f for f in guardrails.check_outgoing(t, p)), t
     assert any("cam kết" in f for f in guardrails.check_outgoing("Ok t hứa", p))
     assert guardrails.check_outgoing("Để t xem lịch đã", p) == []
+
+
+def test_behavior_guide_in_prompt(ctx):
+    profile, store, llm = ctx
+    drafter.draft_reply(store, llm, profile, "Linh")
+    system = llm.calls[-1]["system"]
+    assert "- Có tranh cãi nghiêm trọng → Chuyển cho bạn tự trả lời" in system
+    assert "behavior_guide" not in profile.to_prompt_yaml()

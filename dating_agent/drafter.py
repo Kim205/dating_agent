@@ -52,6 +52,17 @@ Cách dùng phần tính cách:
 Biết một thông tin không đồng nghĩa với được phép dùng nó. Khi một phương án cần vi phạm các quy tắc trên
 mới trả lời được, không soạn phương án đó; đặt needs_human = true.
 """
+    guide = ""
+    if profile.behavior_guide:
+        rows = "\n".join(f"- {r.situation} → {r.response}" for r in profile.behavior_guide)
+        guide = f"""
+# Hướng dẫn hành vi (tình huống → phản ứng mang phong cách {profile.me.name})
+{rows}
+
+Phản ứng nào là chuyển cho {profile.me.name} hoặc chưa xác nhận khi {profile.me.name} chưa quyết định: đặt needs_human = true.
+Nếu cuộc trò chuyện đã tự nhiên kết thúc, phương án đầu có thể là một câu kết ngắn; nói rõ trong rationale
+rằng không gửi gì cũng được.
+"""
     return f"""Bạn là trợ lý giao tiếp được {profile.me.name} ủy quyền, không phải {profile.me.name} thật. Bạn soạn NHÁP;
 {profile.me.name} sẽ đọc, sửa nếu cần và tự gửi. Tin nhắn phải nghe như chính {profile.me.name} viết.
 Không khẳng định {profile.me.name} đã đọc, đã suy nghĩ hay đang làm gì nếu thông tin đó chưa được cung cấp.
@@ -64,7 +75,7 @@ Không khẳng định {profile.me.name} đã đọc, đã suy nghĩ hay đang l
 
 Những lần {profile.me.name} sửa bản nháp trước đây (học theo hướng sửa này):
 {learned}
-{personality}
+{personality}{guide}
 # Nguyên tắc
 - Chỉ nói về {profile.me.name} những gì có trong hồ sơ. Không bịa sở thích, trải nghiệm, kế hoạch.
   Nếu cần thông tin chưa có, vẫn soạn câu trả lời an toàn và ghi câu hỏi vào questions_for_owner.

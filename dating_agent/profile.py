@@ -134,6 +134,11 @@ class RelationshipLevel(BaseModel):
         return "\n\n".join(parts)
 
 
+class BehaviorRule(BaseModel):
+    situation: str
+    response: str
+
+
 class PrivacySection(BaseModel):
     title: str
     items: list[str] = Field(default_factory=list)
@@ -202,6 +207,8 @@ class Profile(BaseModel):
     personality: Personality = Field(default_factory=Personality)
     relationship_levels: list[RelationshipLevel] = Field(default_factory=list)
     privacy: Privacy = Field(default_factory=Privacy)
+    # Hướng dẫn hành vi: tình huống -> phản ứng mang phong cách chủ nhân (áp dụng cho mọi mức).
+    behavior_guide: list[BehaviorRule] = Field(default_factory=list)
     info_permissions: list[InfoPermission] = Field(default_factory=list)
     boundaries: Boundaries = Field(default_factory=Boundaries)
 
@@ -233,6 +240,6 @@ class Profile(BaseModel):
 
     def to_prompt_yaml(self, *, include_voice: bool = True) -> str:
         # Tính cách được đưa vào prompt riêng, kèm quy tắc không tiết lộ.
-        exclude = {"personality", "relationship_levels", "privacy", "info_permissions"} | (set() if include_voice else {"voice"})
+        exclude = {"personality", "relationship_levels", "privacy", "info_permissions", "behavior_guide"} | (set() if include_voice else {"voice"})
         data = self.model_dump(exclude=exclude)
         return yaml.safe_dump(data, allow_unicode=True, sort_keys=False)
