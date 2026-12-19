@@ -319,3 +319,54 @@ def test_behavior_guide_in_prompt(ctx):
     system = llm.calls[-1]["system"]
     assert "- Có tranh cãi nghiêm trọng → Chuyển cho bạn tự trả lời" in system
     assert "behavior_guide" not in profile.to_prompt_yaml()
+
+
+def test_warmth_layer_in_prompt(ctx):
+    profile, store, llm = ctx
+    drafter.draft_reply(store, llm, profile, "Linh")
+    system = llm.calls[-1]["system"]
+    assert "Lớp tinh tế (EQ)" in system and "Đáp vào cảm xúc trước" in system
+    assert "không được phá quy tắc bảo mật" in system
+
+
+def test_simulator_turns_and_learning(ctx):
+    from dating_agent import simulator
+    profile, store, llm = ctx
+    simulator.start(store, profile, "Bạn thân", level="getting_to_know", bio="bạn đại học")
+    assert [m.name for m in store.list_matches()] == ["Linh"]  # giả lập không lẫn vào danh sách thật
+    assert [m.name for m in store.list_matches(sandbox=True)] == ["Bạn thân"]
+    assert [r["name"] for r in assessor.pipeline_report(store, profile)] == ["Linh"]
+
+    t = simulator.turn(store, llm, profile, "Bạn thân")  # agent tự mở lời
+    assert "Soạn tin nhắn mở đầu" in llm.calls[-1]["user"] and "02 — Đang tìm hiểu" in llm.calls[-1]["system"]
+    m = store.get_match("Bạn thân")
+    assert [x.sender for x in store.messages(m.id)] == ["me"] and t.alternatives == ["Chào bạn nha"]
+
+    simulator.turn(store, llm, profile, "Bạn thân", "Dạo này m thế nào?")
+    assert [x.sender for x in store.messages(m.id)] == ["me", "them", "me"]
+
+    llm.draft = llm.draft.model_copy(update={"variants": ["Câu A", "Câu B"]})
+    t = simulator.turn(store, llm, profile, "Bạn thân", "Kể nghe coi")
+    simulator.correct(store, t.draft_id, "Câu A nhưng tự nhiên hơn =))")
+    assert store.messages(m.id)[-1].text == "Câu A nhưng tự nhiên hơn =))"
+    assert ("Câu A", "Câu A nhưng tự nhiên hơn =))") in store.voice_corrections()
+
+    simulator.start(store, profile, "Bạn thân")  # làm mới
+    assert store.messages(m.id) == []
+    with pytest.raises(ValueError):
+        simulator.start(store, profile, "Linh")  # không ghi đè cuộc trò chuyện thật
+    with pytest.raises(ValueError):
+        simulator.turn(store, llm, profile, "Linh", "hi")
+
+
+def test_web_simulator(ctx):
+    from dating_agent.web import create_app
+    profile, store, llm = ctx
+    client = TestClient(create_app(App(profile, store, llm)))
+    assert client.post("/api/sims", json={"name": "Thử", "level": "strangers"}).status_code == 200
+    t = client.post("/api/sims/Thử/turn", json={"text": "Chào bạn"}).json()
+    assert t["reply"].startswith("Hihi")
+    assert client.post(f"/api/sims/drafts/{t['draft_id']}/correct", json={"text": "Chào nha"}).status_code == 200
+    assert client.get("/api/matches/Thử").json()["messages"][-1]["text"] == "Chào nha"
+    assert client.get("/api/sims").json()[0]["name"] == "Thử"
+    assert [r["name"] for r in client.get("/api/report").json()] == ["Linh"]

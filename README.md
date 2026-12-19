@@ -11,6 +11,8 @@ và tóm tắt, chấm điểm mức độ tương hợp với từng người b
 | Có giới hạn | Hai lớp. (1) Prompt: không bịa thông tin ngoài hồ sơ, không tiết lộ thông tin riêng tư, không cam kết thay bạn, không phủ nhận nếu bị hỏi có phải AI. (2) Code kiểm tra lại mọi bản nháp (`guardrails.py`): số điện thoại, email, link, số tài khoản, hẹn gặp, tiền bạc, chuyển sang Zalo/Telegram, nội dung nhạy cảm, độ dài. Tin nhắn đến cũng được soát dấu hiệu lừa đảo. |
 | Cư xử theo mức quan hệ | `relationship_levels` trong hồ sơ: mỗi mức (người lạ, đang tìm hiểu, ...) có mục tiêu, hành vi, chủ đề được và không được nói, cách né khi bị hỏi sâu, ví dụ. Mỗi người được gán một mức (mặc định mức đầu tiên); phần đánh giá gợi ý khi nào nên chuyển mức, bạn tự quyết. Mức có `requires_owner_confirmation: true` (vd người đặc biệt) agent không bao giờ gợi ý, chỉ bạn gán. Mỗi người có thêm ghi chú bạn xác nhận (ký ức chung, inside joke, điều được phép chia sẻ). |
 | Quy tắc bảo mật và quyền dùng thông tin | `privacy`: quy tắc đặt đầu prompt, ưu tiên cao hơn mọi phần khác. `info_permissions`: bảng từng loại thông tin x mức quan hệ (Có / Hạn chế / Chọn lọc / Duyệt / Không). Mô hình phải khai báo loại thông tin đã dùng; code đối chiếu với bảng: "Duyệt" thì bắt bạn tự quyết, "Không" thì báo vi phạm. |
+| Tinh tế, không máy móc | `warmth`: lớp EQ đặt lên giọng gốc (nên làm / tránh), không được phá quy tắc bảo mật hay giới hạn mức quan hệ. |
+| Giả lập chat | Bạn đóng vai người kia, agent trả lời như bạn hoặc tự mở lời. Mỗi lượt hiện phương án khác, cảnh báo và chỗ ngoài đời agent sẽ dừng lại. Sửa câu trả lời thì agent học từ bản sửa. Cuộc giả lập không lẫn vào danh sách thật. |
 | Draft và bạn approve | Mỗi lần soạn cho 2-3 phương án kèm lý do và cảnh báo. Bạn duyệt, sửa hoặc bỏ. Agent **không tự gửi** gì cả. |
 | Tóm tắt, tiến độ, đánh giá tương hợp | `assess`: tóm tắt, những điều đã biết, giai đoạn (mở đầu / tìm hiểu / thân hơn / có thể gặp / chững lại), điểm từng tiêu chí có dẫn chứng, điểm cộng, điểm đáng lo, dealbreaker, câu hỏi nên tìm hiểu tiếp, gợi ý bước tiếp theo. `report`: bảng xếp hạng tất cả đối tượng. |
 
@@ -41,6 +43,9 @@ hội thoại) nằm trong thư mục `data/` trên máy bạn, đã được lo
 ```bash
 dating-agent serve           # mở http://127.0.0.1:8000
 ```
+
+Muốn thử trước: ở mục **Giả lập chat**, nhập tên nhân vật, chọn mức quan hệ, rồi nhắn như người đó
+hoặc bấm **Để agent tự nhắn tiếp**. Trên dòng lệnh: `dating-agent simulate "Bạn thân" --level friends`.
 
 Thêm đối tượng, dán tin nhắn, bấm **Soạn nháp**, chọn **Duyệt** hoặc **Sửa**, rồi bấm **Đánh giá**
 khi đã nói chuyện được một lúc.

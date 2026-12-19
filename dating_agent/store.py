@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS matches (
     status TEXT NOT NULL DEFAULT 'active',
     level TEXT,
     notes TEXT NOT NULL DEFAULT '',
+    sandbox INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -61,6 +62,7 @@ class Match:
     level: str | None = None
     # Ghi chú do chủ nhân xác nhận: ký ức chung, inside joke, điều được phép chia sẻ với người này.
     notes: str = ""
+    sandbox: bool = False  # cuộc trò chuyện giả lập để thử agent
 
 
 @dataclass
@@ -92,16 +94,17 @@ class Store:
         self.db.executescript(SCHEMA)
         cols = {r["name"] for r in self.db.execute("PRAGMA table_info(matches)")}
         # DB tạo từ bản cũ: thêm cột còn thiếu.
-        for col, ddl in [("level", "level TEXT"), ("notes", "notes TEXT NOT NULL DEFAULT ''")]:
+        for col, ddl in [("level", "level TEXT"), ("notes", "notes TEXT NOT NULL DEFAULT ''"),
+                         ("sandbox", "sandbox INTEGER NOT NULL DEFAULT 0")]:
             if col not in cols:
                 self.db.execute(f"ALTER TABLE matches ADD COLUMN {ddl}")
         self.db.commit()
 
     # ---- matches ----
-    def add_match(self, name: str, app: str = "", bio: str = "") -> Match:
+    def add_match(self, name: str, app: str = "", bio: str = "", sandbox: bool = False) -> Match:
         self.db.execute(
-            "INSERT INTO matches (name, app, bio, created_at) VALUES (?, ?, ?, ?)",
-            (name, app, bio, _now()),
+            "INSERT INTO matches (name, app, bio, sandbox, created_at) VALUES (?, ?, ?, ?, ?)",
+            (name, app, bio, int(sandbox), _now()),
         )
         self.db.commit()
         return self.get_match(name)
@@ -114,7 +117,8 @@ class Store:
 
     @staticmethod
     def _match(r: sqlite3.Row) -> Match:
-        return Match(r["id"], r["name"], r["app"], r["bio"], r["status"], r["level"], r["notes"])
+        return Match(r["id"], r["name"], r["app"], r["bio"], r["status"], r["level"], r["notes"],
+                     bool(r["sandbox"]))
 
     def set_match_level(self, name: str, level: str) -> None:
         self.get_match(name)
@@ -126,11 +130,11 @@ class Store:
         self.db.execute("UPDATE matches SET notes = ? WHERE name = ?", (notes.strip(), name))
         self.db.commit()
 
-    def list_matches(self, include_closed: bool = False) -> list[Match]:
-        sql = "SELECT * FROM matches"
+    def list_matches(self, include_closed: bool = False, sandbox: bool = False) -> list[Match]:
+        sql = "SELECT * FROM matches WHERE sandbox = ?"
         if not include_closed:
-            sql += " WHERE status = 'active'"
-        rows = self.db.execute(sql + " ORDER BY id").fetchall()
+            sql += " AND status = 'active'"
+        rows = self.db.execute(sql + " ORDER BY id", (int(sandbox),)).fetchall()
         return [self._match(r) for r in rows]
 
     def set_match_status(self, name: str, status: str) -> None:
@@ -143,6 +147,20 @@ class Store:
             "INSERT INTO messages (match_id, sender, text, created_at) VALUES (?, ?, ?, ?)",
             (match_id, sender, text.strip(), _now()),
         )
+        self.db.commit()
+
+    def update_last_message(self, match_id: int, sender: str, old_text: str, new_text: str) -> None:
+        row = self.db.execute(
+            "SELECT id FROM messages WHERE match_id = ? AND sender = ? AND text = ? ORDER BY id DESC LIMIT 1",
+            (match_id, sender, old_text),
+        ).fetchone()
+        if row:
+            self.db.execute("UPDATE messages SET text = ? WHERE id = ?", (new_text.strip(), row["id"]))
+            self.db.commit()
+
+    def clear_conversation(self, match_id: int) -> None:
+        self.db.execute("DELETE FROM messages WHERE match_id = ?", (match_id,))
+        self.db.execute("DELETE FROM drafts WHERE match_id = ? AND status = 'pending'", (match_id,))
         self.db.commit()
 
     def messages(self, match_id: int) -> list[Message]:

@@ -19,7 +19,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import assessor, drafter
+from . import assessor, drafter, simulator
 from .app import DATA_DIR, load_app, parse_pasted
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "config" / "profile.example.yaml"
@@ -60,6 +60,43 @@ def _print_assessment(name: str, a: dict) -> None:
         print(f"Mức quan hệ gợi ý: {a['suggested_level']}  (đổi bằng: dating-agent level {name} <id>)")
 
 
+SIM_HELP = """Gõ tin nhắn của nhân vật rồi Enter.
+  Enter trống   : để agent tự mở lời / nhắn tiếp
+  /sua <nội dung>: sửa câu trả lời vừa rồi (agent học từ bản sửa)
+  /goiy <ý>     : agent nhắn tiếp theo gợi ý của bạn
+  /thoat        : kết thúc"""
+
+
+def _simulate(app, a) -> None:
+    simulator.start(app.store, app.profile, a.name, a.level, a.bio)
+    lv = app.profile.level(app.store.get_match(a.name).level)
+    print(f"Giả lập với {a.name}{' · ' + lv.name if lv else ''}.\n{SIM_HELP}\n")
+    last = None
+    while True:
+        try:
+            line = input(f"{a.name}: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print(); break
+        if line == "/thoat":
+            break
+        if line.startswith("/sua "):
+            if last is None:
+                print("  (chưa có câu nào để sửa)"); continue
+            simulator.correct(app.store, last, line[5:]); print("  ✓ Đã sửa, agent sẽ học từ đây."); continue
+        hint = line[6:] if line.startswith("/goiy ") else ""
+        text = None if (hint or not line) else line
+        t = simulator.turn(app.store, app.llm, app.profile, a.name, text, hint)
+        last = t.draft_id
+        for part in t.reply.splitlines():
+            print(f"{app.profile.me.name} (agent): {part}")
+        if t.would_pause:
+            print("  ⏸ Ngoài đời, agent sẽ dừng ở đây để bạn tự quyết.")
+        for f in t.flags:
+            print(f"  ⚠ {f}")
+        for alt in t.alternatives:
+            print(f"  · Phương án khác: {alt}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="dating-agent", description="Trợ lý hẹn hò: nháp, duyệt, đánh giá")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -92,6 +129,10 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("assess", help="Tóm tắt và đánh giá tương hợp")
     s.add_argument("name")
     sub.add_parser("report", help="Bảng tổng hợp tất cả đối tượng")
+    s = sub.add_parser("simulate", help="Giả lập: bạn đóng vai người kia, agent trả lời như bạn")
+    s.add_argument("name", help="Tên nhân vật bạn đóng vai")
+    s.add_argument("--level", default=None, help="Mức quan hệ, vd strangers / friends / special")
+    s.add_argument("--bio", default="", help="Mô tả nhân vật")
     s = sub.add_parser("serve", help="Mở giao diện web duyệt nháp")
     s.add_argument("--port", type=int, default=8000)
 
@@ -158,6 +199,8 @@ def main(argv: list[str] | None = None) -> None:
         drafter.reject(store, a.draft_id); print("Đã bỏ.")
     elif a.cmd == "assess":
         _print_assessment(a.name, assessor.assess(store, app.llm, profile, a.name))
+    elif a.cmd == "simulate":
+        _simulate(app, a)
     elif a.cmd == "report":
         rows = assessor.pipeline_report(store, profile)
         if not rows:

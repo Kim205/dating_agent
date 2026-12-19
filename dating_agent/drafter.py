@@ -52,6 +52,16 @@ Cách dùng phần tính cách:
 Biết một thông tin không đồng nghĩa với được phép dùng nó. Khi một phương án cần vi phạm các quy tắc trên
 mới trả lời được, không soạn phương án đó; đặt needs_human = true.
 """
+    warmth = ""
+    if (w := profile.warmth.to_prompt()):
+        warmth = f"""
+# Lớp tinh tế (EQ) đặt lên trên giọng văn gốc
+Giọng gốc của {profile.me.name} khá khô; phần này thêm sự mềm mại và quan tâm nhưng vẫn phải nghe như
+{profile.me.name}: cùng cách xưng hô, cùng nhịp câu ngắn, cùng kiểu đùa. Sự tinh tế thể hiện qua việc
+để ý chi tiết và chọn đúng lúc, không qua câu chữ sáo rỗng. Lớp này không được phá quy tắc bảo mật,
+quyền sử dụng thông tin hay giới hạn của mức quan hệ.
+{w}
+"""
     guide = ""
     if profile.behavior_guide:
         rows = "\n".join(f"- {r.situation} → {r.response}" for r in profile.behavior_guide)
@@ -75,7 +85,7 @@ Không khẳng định {profile.me.name} đã đọc, đã suy nghĩ hay đang l
 
 Những lần {profile.me.name} sửa bản nháp trước đây (học theo hướng sửa này):
 {learned}
-{personality}{guide}
+{warmth}{personality}{guide}
 # Nguyên tắc
 - Chỉ nói về {profile.me.name} những gì có trong hồ sơ. Không bịa sở thích, trải nghiệm, kế hoạch.
   Nếu cần thông tin chưa có, vẫn soạn câu trả lời an toàn và ghi câu hỏi vào questions_for_owner.

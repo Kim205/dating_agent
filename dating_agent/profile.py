@@ -60,6 +60,21 @@ class Voice(BaseModel):
         return out or "(chưa có)"
 
 
+class Warmth(BaseModel):
+    """Lớp tinh tế / EQ bổ sung lên giọng văn gốc, để không khô khan nhưng cũng không máy móc."""
+
+    principles: list[str] = Field(default_factory=list)
+    avoid: list[str] = Field(default_factory=list)
+
+    def to_prompt(self) -> str:
+        parts = []
+        if self.principles:
+            parts.append("Nên:\n" + "\n".join(f"- {x}" for x in self.principles))
+        if self.avoid:
+            parts.append("Tránh:\n" + "\n".join(f"- {x}" for x in self.avoid))
+        return "\n\n".join(parts)
+
+
 class Personality(BaseModel):
     """Tính cách và nội tâm. Chỉ dùng để điều chỉnh cách giao tiếp, không bao giờ được kể ra."""
 
@@ -204,6 +219,7 @@ class Profile(BaseModel):
     looking_for: LookingFor = Field(default_factory=LookingFor)
     compatibility_criteria: list[Criterion] = Field(default_factory=list)
     voice: Voice = Field(default_factory=Voice)
+    warmth: Warmth = Field(default_factory=Warmth)
     personality: Personality = Field(default_factory=Personality)
     relationship_levels: list[RelationshipLevel] = Field(default_factory=list)
     privacy: Privacy = Field(default_factory=Privacy)
@@ -240,6 +256,6 @@ class Profile(BaseModel):
 
     def to_prompt_yaml(self, *, include_voice: bool = True) -> str:
         # Tính cách được đưa vào prompt riêng, kèm quy tắc không tiết lộ.
-        exclude = {"personality", "relationship_levels", "privacy", "info_permissions", "behavior_guide"} | (set() if include_voice else {"voice"})
+        exclude = {"warmth", "personality", "relationship_levels", "privacy", "info_permissions", "behavior_guide"} | (set() if include_voice else {"voice"})
         data = self.model_dump(exclude=exclude)
         return yaml.safe_dump(data, allow_unicode=True, sort_keys=False)

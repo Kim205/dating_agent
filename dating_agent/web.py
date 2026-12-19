@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from . import assessor, drafter
+from . import assessor, drafter, simulator
 from .app import App, load_app, parse_pasted
 from .llm import RefusedError
 
@@ -34,6 +34,21 @@ class NotesReq(BaseModel):
     notes: str
 
 
+class SimStart(BaseModel):
+    name: str
+    level: str | None = None
+    bio: str = ""
+
+
+class SimTurnReq(BaseModel):
+    text: str | None = None
+    hint: str = ""
+
+
+class SimCorrect(BaseModel):
+    text: str
+
+
 class ApproveReq(BaseModel):
     variant: int = 1
     edited_text: str | None = None
@@ -56,6 +71,45 @@ def create_app(app_ctx: App | None = None) -> FastAPI:
     @api.get("/api/report")
     def report():
         return assessor.pipeline_report(ctx.store, ctx.profile)
+
+    @api.get("/api/levels")
+    def levels():
+        return [{"id": lv.id, "name": lv.name, "confirm": lv.requires_owner_confirmation}
+                for lv in ctx.profile.relationship_levels]
+
+    @api.get("/api/sims")
+    def sims():
+        out = []
+        for m in ctx.store.list_matches(sandbox=True):
+            lv = ctx.profile.level(m.level)
+            out.append({"name": m.name, "level": lv.name if lv else "", "messages": len(ctx.store.messages(m.id))})
+        return out
+
+    @api.post("/api/sims")
+    def sim_start(body: SimStart):
+        try:
+            simulator.start(ctx.store, ctx.profile, body.name.strip(), body.level or None, body.bio)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True}
+
+    @api.post("/api/sims/{name}/turn")
+    def sim_turn(name: str, body: SimTurnReq):
+        match_or_404(name)
+        try:
+            return simulator.turn(ctx.store, ctx.llm, ctx.profile, name, body.text, body.hint).__dict__
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except RefusedError as e:
+            raise HTTPException(422, str(e))
+
+    @api.post("/api/sims/drafts/{draft_id}/correct")
+    def sim_correct(draft_id: int, body: SimCorrect):
+        try:
+            simulator.correct(ctx.store, draft_id, body.text)
+        except (KeyError, ValueError) as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True}
 
     @api.post("/api/matches")
     def add_match(body: NewMatch):
@@ -160,6 +214,11 @@ PAGE = """<!DOCTYPE html>
    <textarea id="nb" rows="2" placeholder="Bio / ghi chú"></textarea>
    <button onclick="addMatch()">Thêm</button></div>
   <div id="list"></div>
+  <div class="card"><b>Giả lập chat</b> <span class="muted">bạn đóng vai người kia, agent trả lời như bạn</span>
+   <input id="sn" placeholder="Tên nhân vật bạn đóng vai"><select id="sl"></select>
+   <textarea id="sb" rows="2" placeholder="Mô tả nhân vật (không bắt buộc)"></textarea>
+   <button onclick="startSim()">Bắt đầu / làm mới</button></div>
+  <div id="sims"></div>
  </section>
  <section id="detail"><div class="card muted">Chọn một đối tượng bên trái.</div></section>
 </main>
@@ -176,6 +235,37 @@ async function loadList(){
   ${r.red_flags.length?`<div class="flag">⚠ ${esc(r.red_flags.join('; '))}</div>`:''}</div>`).join('');
  document.querySelectorAll('.m').forEach(e=>e.onclick=()=>{cur=e.dataset.n;loadList();loadDetail()});
 }
+let simLast=null;
+async function loadSims(){
+ const [lv,ss]=await Promise.all([j('/api/levels'),j('/api/sims')]);
+ sl.innerHTML=lv.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('');
+ sims.innerHTML=ss.map(r=>`<div class="card m sim ${r.name===cur?'sel':''}" data-n="${esc(r.name)}">🧪 <b>${esc(r.name)}</b> <span class="muted">${esc(r.level)} · ${r.messages} tin</span></div>`).join('');
+ document.querySelectorAll('.sim').forEach(e=>e.onclick=()=>{cur=e.dataset.n;simLast=null;loadSims();loadDetail()});
+}
+async function startSim(){try{await post('/api/sims',{name:sn.value,level:sl.value,bio:sb.value});cur=sn.value;simLast=null;sn.value=sb.value='';loadSims();loadDetail()}catch(e){alertBox(e)}}
+async function simSend(useText){
+ const t=useText?simText.value.trim():null;const h=useText?'':simHint.value.trim();if(useText&&!t)return;
+ simBtn.disabled=true;simBtn.textContent='Đang trả lời...';
+ try{if(t){simText.value=''}simLast=await post(`/api/sims/${encodeURIComponent(cur)}/turn`,{text:t,hint:h})}catch(e){alertBox(e)}
+ loadSims();loadDetail();
+}
+function simEdit(){const box=document.getElementById('simEditBox');box.innerHTML=`<textarea id="simFix" rows="3">${esc(simLast.reply)}</textarea><button class="primary" onclick="simSave()">Lưu bản sửa</button>`}
+async function simSave(){const t=simFix.value.trim();if(!t)return;await post(`/api/sims/drafts/${simLast.draft_id}/correct`,{text:t});simLast.reply=t;simLast.edited=true;loadDetail()}
+function simView(d){
+ const L=simLast;
+ return `<div class="card"><b>🧪 Giả lập: ${esc(d.match.name)}</b> <span class="muted">${esc((d.levels.find(l=>l.id===d.level)||{}).name||'')} · ${esc(d.match.bio)}</span>
+  <div style="margin-top:8px">${d.messages.map(m=>`<div class="msg ${m.sender}">${esc(m.text)}</div>`).join('')||'<div class="muted">Chưa có tin nhắn. Gõ tin của nhân vật, hoặc để agent mở lời.</div>'}</div>
+  ${L?`<div class="card"><div class="muted">Lượt vừa rồi${L.edited?' · đã sửa':''}</div>
+   ${L.would_pause?'<div class="flag">⏸ Ngoài đời, agent sẽ dừng ở đây để bạn tự quyết.</div>':''}
+   ${L.flags.map(f=>`<div class="flag">⚠ ${esc(f)}</div>`).join('')}
+   ${L.alternatives.map(a=>`<div class="variant muted">Phương án khác: ${esc(a)}</div>`).join('')}
+   <div class="muted">${esc(L.rationale)}</div>
+   <div id="simEditBox"><button onclick="simEdit()">Sửa câu trả lời này</button> <span class="muted">agent sẽ học từ bản sửa</span></div></div>`:''}
+  <textarea id="simText" rows="2" placeholder="Bạn (đóng vai ${esc(d.match.name)}) nhắn..."></textarea>
+  <button class="primary" id="simBtn" onclick="simSend(true)">Gửi</button>
+  <input id="simHint" placeholder="Gợi ý cho agent khi tự nhắn (không bắt buộc)">
+  <button onclick="simSend(false)">Để agent tự nhắn tiếp</button></div>`;
+}
 async function addMatch(){
  try{await post('/api/matches',{name:nm.value,app:na.value,bio:nb.value});cur=nm.value;nm.value=na.value=nb.value='';loadList();loadDetail()}catch(e){alertBox(e)}
 }
@@ -184,6 +274,7 @@ async function loadDetail(){
  if(!cur)return;
  const d=await j('/api/matches/'+encodeURIComponent(cur));
  const a=d.assessment;LV=d.levels;
+ if(d.match.sandbox){document.getElementById('detail').innerHTML=simView(d);return}
  document.getElementById('detail').innerHTML=`
  <div class="card"><b>${esc(d.match.name)}</b> <span class="muted">${esc(d.match.app)} · ${esc(d.match.bio)}</span>
   ${d.levels.length?`<div>Mức quan hệ: <select onchange="pickLevel(this, ${esc(JSON.stringify(d.level))})">${d.levels.map(l=>`<option value="${esc(l.id)}" ${l.id===d.level?'selected':''}>${esc(l.name)}</option>`).join('')}</select></div>`:''}
@@ -223,5 +314,5 @@ async function saveNotes(){await post(`/api/matches/${encodeURIComponent(cur)}/n
 async function setLevel(l){try{await post(`/api/matches/${encodeURIComponent(cur)}/level`,{level:l})}catch(e){alertBox(e)}loadList();loadDetail()}
 async function reject(id){await post(`/api/drafts/${id}/reject`);loadList();loadDetail()}
 async function assess(){ba.disabled=true;ba.textContent='Đang đánh giá...';try{await post(`/api/matches/${encodeURIComponent(cur)}/assess`)}catch(e){alertBox(e)}loadList();loadDetail()}
-loadList();
+loadList();loadSims();
 </script></body></html>"""
