@@ -148,3 +148,21 @@ def test_web_flow(ctx):
     assert client.post(f"/api/drafts/{draft_id}/approve", json={"variant": 1}).json()["final"].startswith("Hihi")
     assert client.post("/api/matches/An/assess").json()["overall_score"] == 78
     assert client.get("/api/matches/Nobody").status_code == 404
+
+
+def test_personality_and_voice_in_prompts_but_kept_secret(ctx):
+    profile, store, llm = ctx
+    drafter.draft_reply(store, llm, profile, "Linh")
+    system = llm.calls[-1]["system"]
+    assert "Dễ gần nhưng không dễ thân" in system
+    assert "Tuyệt đối không tự kể" in system
+    assert "Ủa thế á =))" in system and "không lặp lại máy móc" in system
+    assert "personality" not in profile.to_prompt_yaml()  # chỉ vào prompt qua phần có quy tắc bí mật
+    assessor.assess(store, llm, profile, "Linh")
+    assert "phản ứng thế nào khi Kim chia sẻ" in llm.calls[-1]["system"]
+
+
+def test_profile_without_personality_still_works(tmp_path):
+    p = Profile.model_validate({"me": {"name": "A"}})
+    assert p.personality.is_empty() and p.voice.to_prompt() == "(chưa có)"
+    assert "BÍ MẬT" not in drafter.build_system_prompt(p, [])

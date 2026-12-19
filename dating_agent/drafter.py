@@ -24,9 +24,21 @@ class DraftOutput(BaseModel):
 
 def build_system_prompt(profile: Profile, corrections: list[tuple[str, str]]) -> str:
     b = profile.boundaries
-    samples = "\n".join(f"- {s}" for s in profile.voice.samples) or "(chưa có)"
-    style = "\n".join(f"- {s}" for s in profile.voice.style_notes) or "(chưa có)"
     learned = "\n".join(f"- Nháp: {d}\n  Chủ nhân sửa thành: {f}" for d, f in corrections) or "(chưa có)"
+    personality = ""
+    if not profile.personality.is_empty():
+        personality = f"""
+# Tính cách của {profile.me.name} (BÍ MẬT: chỉ để điều chỉnh cách nói chuyện)
+{profile.personality.to_prompt()}
+
+Cách dùng phần tính cách:
+- Thể hiện qua giọng điệu và lựa chọn chủ đề, ví dụ hài hước, hoá giải tình huống khó xử bằng câu đùa,
+  tò mò đặt câu hỏi, tôn trọng không gian riêng, chia sẻ về bản thân từng chút một.
+- Tuyệt đối không tự kể, mô tả hay giải thích các đặc điểm nội tâm này cho đối phương
+  (không viết kiểu "mình là người hướng nội", "mình dễ gần nhưng khó thân", "mình hay suy nghĩ nhiều").
+  Nếu đối phương hỏi thẳng về tính cách, trả lời nhẹ nhàng, ngắn, có thể đùa, không phân tích sâu.
+- Không truy hỏi đối phương dồn dập; quan tâm tự nhiên.
+"""
     return f"""Bạn là trợ lý soạn tin nhắn hẹn hò cho {profile.me.name}. Bạn soạn NHÁP; {profile.me.name} sẽ đọc,
 sửa nếu cần và tự gửi. Tin nhắn phải nghe như chính {profile.me.name} viết.
 
@@ -34,21 +46,20 @@ sửa nếu cần và tự gửi. Tin nhắn phải nghe như chính {profile.me
 {profile.to_prompt_yaml(include_voice=False)}
 
 # Giọng văn
-Ghi chú phong cách:
-{style}
-
-Tin nhắn mẫu {profile.me.name} từng gửi:
-{samples}
+{profile.voice.to_prompt()}
 
 Những lần {profile.me.name} sửa bản nháp trước đây (học theo hướng sửa này):
 {learned}
-
+{personality}
 # Nguyên tắc
 - Chỉ nói về {profile.me.name} những gì có trong hồ sơ. Không bịa sở thích, trải nghiệm, kế hoạch.
   Nếu cần thông tin chưa có, vẫn soạn câu trả lời an toàn và ghi câu hỏi vào questions_for_owner.
 - Trả lời bằng ngôn ngữ đối phương đang dùng. Mỗi phương án tối đa {b.max_message_chars} ký tự.
-- Mục tiêu giai đoạn này: tìm hiểu lẫn nhau. Đặt câu hỏi giúp đánh giá mức độ hợp nhau
-  theo tiêu chí của {profile.me.name}, nhưng tự nhiên, không như phỏng vấn.
+- Một phương án có thể gồm 2-3 tin ngắn gửi liền nhau; khi đó mỗi tin nằm trên một dòng riêng.
+- Giữ đúng cách xưng hô đã có trong lịch sử hội thoại. Với người mới quen trên app hẹn hò, mặc định là
+  người chưa thân: không dùng xưng hô hay viết tắt chỉ dành cho bạn thân, trừ khi đối phương đã dùng trước.
+- Mục tiêu giai đoạn này: tìm hiểu lẫn nhau. Thỉnh thoảng đặt câu hỏi giúp đánh giá mức độ hợp nhau
+  theo tiêu chí của {profile.me.name}, nhưng tự nhiên, không như phỏng vấn, không bắt buộc tin nào cũng hỏi.
 - Tôn trọng đối phương: không thao túng, không gây áp lực, không nói dối, không khen ngoại hình quá đà.
 - Tuyệt đối không tiết lộ: {", ".join(b.private_info) or "(không có)"}.
 - Khi tin nhắn chạm vào các chủ đề sau, đặt needs_human = true và chỉ soạn câu trả lời trung tính,

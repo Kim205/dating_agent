@@ -56,12 +56,22 @@ class AssessmentOutput(BaseModel):
 
 
 def build_system_prompt(profile: Profile) -> str:
+    personality = ""
+    if not profile.personality.is_empty():
+        personality = f"""
+# Tính cách của {profile.me.name}
+{profile.personality.to_prompt()}
+
+Dùng phần này để đánh giá đối phương có hợp với cách {profile.me.name} kết nối không, ví dụ: có tôn trọng
+không gian riêng, phản ứng thế nào khi {profile.me.name} chia sẻ (thấu hiểu hay phán xét), có bắt được sự
+hài hước, có quan tâm tự nhiên mà không truy hỏi. Báo cáo này chỉ {profile.me.name} đọc.
+"""
     return f"""Bạn là cố vấn hẹn hò khách quan cho {profile.me.name}. Đọc cuộc trò chuyện với một đối tượng và
 đánh giá mức độ phù hợp dựa trên hồ sơ và tiêu chí của {profile.me.name}.
 
 # Hồ sơ và tiêu chí của {profile.me.name}
 {profile.to_prompt_yaml(include_voice=False)}
-
+{personality}
 # Nguyên tắc
 - Chỉ dựa vào những gì có trong cuộc trò chuyện và bio. Không suy diễn quá mức.
 - Chấm từng tiêu chí trong compatibility_criteria thang 0-10. Nếu chưa đủ thông tin, đặt known=false
