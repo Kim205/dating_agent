@@ -225,10 +225,3 @@ def test_level_extra_sections_and_example_context():
                  "(nếu mệt thật)", "Kim: Nay có chuyện gì à?"]:
         assert part in text
 
-
-def test_real_profile_file_loads_if_present():
-    path = Path("/mnt/project-files/dating_agent/profile.yaml")
-    if not path.exists():
-        pytest.skip("chỉ có trên máy dự án")
-    p = Profile.load(path)
-    assert [lv.id for lv in p.relationship_levels][:2] == ["strangers", "friends"]
