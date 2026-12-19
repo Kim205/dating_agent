@@ -225,3 +225,42 @@ def test_level_extra_sections_and_example_context():
                  "(nếu mệt thật)", "Kim: Nay có chuyện gì à?"]:
         assert part in text
 
+
+
+def _with_special(profile):
+    from dating_agent.profile import RelationshipLevel
+    special = RelationshipLevel(id="special", name="03 — Người đặc biệt", requires_owner_confirmation=True,
+                                limits=["Không tự thú nhận tình cảm"],
+                                examples=[{"them": "Có nhớ t không?", "action": "Chuyển cho Kim"}])
+    return profile.model_copy(update={"relationship_levels": profile.relationship_levels + [special]})
+
+
+def test_special_level_never_suggested_by_agent(ctx):
+    profile, store, llm = ctx
+    profile = _with_special(profile)
+    llm.assessment = llm.assessment.model_copy(update={"suggested_level": "special"})
+    a = assessor.assess(store, llm, profile, "Linh")
+    assert a["suggested_level"] == ""  # bị gỡ: chỉ Kim được gán
+    assert "id=special" not in llm.calls[-1]["system"]
+
+    store.set_match_level("Linh", "special")  # Kim tự gán
+    drafter.draft_reply(store, llm, profile, "Linh")
+    system = llm.calls[-1]["system"]
+    assert "Những giới hạn vẫn tồn tại:\n- Không tự thú nhận tình cảm" in system
+    assert "Hành động: Chuyển cho Kim" in system
+
+
+def test_affection_guardrails():
+    p = Profile.load(EXAMPLE)
+    assert any("tình cảm" in w for w in guardrails.scan_incoming("Có nhớ t không?"))
+    assert any("tình cảm" in w for w in guardrails.scan_incoming("bạn có thích mình không"))
+    assert guardrails.scan_incoming("Nhớ mang áo ấm nha") == []
+    assert any("tình cảm" in f for f in guardrails.check_outgoing("Nhớ cậu ghê", p))
+    assert guardrails.check_outgoing("Ừ, t biết mà.", p) == []
+
+
+def test_match_notes_reach_prompt(ctx):
+    profile, store, llm = ctx
+    store.set_match_notes("Linh", "Inside joke: con mèo béo ở quán cafe")
+    drafter.draft_reply(store, llm, profile, "Linh")
+    assert "con mèo béo" in llm.calls[-1]["user"]

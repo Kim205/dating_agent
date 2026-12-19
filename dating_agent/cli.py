@@ -73,6 +73,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("levels", help="Các mức quan hệ trong hồ sơ")
     s = sub.add_parser("level", help="Đặt mức quan hệ cho một đối tượng")
     s.add_argument("name"); s.add_argument("level_id")
+    s = sub.add_parser("note", help="Ghi chú bạn xác nhận cho một người: ký ức chung, inside joke, điều được phép chia sẻ")
+    s.add_argument("name"); s.add_argument("text", help="Toàn bộ ghi chú (ghi đè ghi chú cũ)")
     s = sub.add_parser("msg", help="Ghi lại một tin nhắn của đối phương (hoặc của bạn với --me)")
     s.add_argument("name"); s.add_argument("text"); s.add_argument("--me", action="store_true")
     s = sub.add_parser("paste", help="Dán cả đoạn hội thoại từ stdin (dòng 'Tên: nội dung')")
@@ -125,6 +127,10 @@ def main(argv: list[str] | None = None) -> None:
         if a.level_id not in ids:
             raise SystemExit(f"Không có mức '{a.level_id}'. Các mức: {', '.join(ids) or '(chưa khai báo)'}")
         store.set_match_level(a.name, a.level_id); print(f"Đã đặt {a.name} ở mức {a.level_id}.")
+        if profile.level(a.level_id).requires_owner_confirmation:
+            print("Mức này cần bạn xác nhận đích danh: bạn vừa xác nhận cho người này.")
+    elif a.cmd == "note":
+        store.set_match_notes(a.name, a.text); print(f"Đã lưu ghi chú cho {a.name}.")
     elif a.cmd == "close":
         store.set_match_status(a.name, "closed"); print(f"Đã ngừng theo dõi {a.name}.")
     elif a.cmd == "msg":

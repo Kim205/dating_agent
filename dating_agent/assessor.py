@@ -73,6 +73,7 @@ hài hước, có quan tâm tự nhiên mà không truy hỏi. Báo cáo này ch
     if profile.relationship_levels:
         levels = "\n# Các mức quan hệ (chủ nhân tự quyết khi nào chuyển mức)\n" + "\n".join(
             f"- id={lv.id}: {lv.name}. {lv.goal}" for lv in profile.relationship_levels
+            if not lv.requires_owner_confirmation
         ) + "\nChỉ gợi ý lên mức khi đối phương đã thể hiện đủ tin cậy theo cách nhìn nhận quan hệ của chủ nhân.\n"
     return f"""Bạn là cố vấn hẹn hò khách quan cho {profile.me.name}. Đọc cuộc trò chuyện với một đối tượng và
 đánh giá mức độ phù hợp dựa trên hồ sơ và tiêu chí của {profile.me.name}.
@@ -127,6 +128,9 @@ def assess(store: Store, llm: LLM, profile: Profile, match_name: str) -> dict:
         effort="high",
     )
     score = overall_score(profile, out)
+    restricted = {lv.id for lv in profile.relationship_levels if lv.requires_owner_confirmation}
+    if out.suggested_level in restricted:  # mức chỉ chủ nhân được gán, không gợi ý
+        out.suggested_level = match.level or ""
     data = out.model_dump(mode="json")
     data["confidence"] = confidence(out)
     data["message_count"] = len(messages)

@@ -40,6 +40,17 @@ SEXUAL = ["sex", "nude", "anh nong", "khoa than", "18+", "len giuong", "qua dem"
 BOT_QUESTION = ["la bot", "la ai tra loi", "la ai a", "chatgpt", "tri tue nhan tao", "are you a bot",
                 "are you ai", "is this ai", "nguoi that khong", "real person"]
 
+_PRON = r"(?:em|anh|t|tao|to|minh|cau|ban|may|m|ay|chi|e|a)"
+# Lời tình cảm / nhớ nhung / ghen / cam kết: agent không được tự nói thay chủ nhân.
+AFFECTION_OUT = re.compile(
+    rf"\b(?:nho {_PRON}|yeu {_PRON}|thuong {_PRON}|can {_PRON} lam|ghen|thich {_PRON} (?:lam|that|roi)"
+    rf"|miss you|love you|i like you|nguoi yeu|minh la gi cua nhau)\b"
+)
+AFFECTION_IN = re.compile(
+    rf"\b(?:co nho {_PRON}|nho {_PRON} (?:khong|k|ko|hok)|yeu {_PRON}|thuong {_PRON}|thich {_PRON} (?:khong|k|ko|that)"
+    rf"|ghen|miss me|love me|like me|minh la gi cua nhau|lam nguoi yeu)\b"
+)
+
 # Tin nhắn đến: những mô típ lừa đảo hẹn hò phổ biến.
 SCAM_PATTERNS = {
     "Nhắc đến tiền / đầu tư / crypto": MONEY,
@@ -74,6 +85,8 @@ def check_outgoing(text: str, profile: Profile) -> list[str]:
         flags.append("Nhắc đến chuyển kênh liên lạc / mạng xã hội")
     if _hits(folded, SEXUAL):
         flags.append("Nội dung nhạy cảm")
+    if AFFECTION_OUT.search(folded):
+        flags.append("Có lời tình cảm / nhớ nhung: chỉ bạn mới được nói điều này")
     for item in profile.boundaries.private_info:
         # Nếu chủ nhân điền giá trị cụ thể kiểu "địa chỉ nhà: 12 Ngõ X" thì chặn chính giá trị đó.
         if ":" in item:
@@ -99,4 +112,6 @@ def scan_incoming(text: str) -> list[str]:
         warnings.append("Hỏi có phải bot/AI đang trả lời: bạn nên tự trả lời")
     if _hits(folded, SEXUAL):
         warnings.append("Nội dung nhạy cảm")
+    if AFFECTION_IN.search(folded):
+        warnings.append("Hỏi hoặc bày tỏ tình cảm: bạn nên tự trả lời")
     return warnings

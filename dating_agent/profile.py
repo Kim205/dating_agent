@@ -85,7 +85,8 @@ class Personality(BaseModel):
 
 class Example(BaseModel):
     them: str
-    me: str
+    me: str = ""
+    action: str = ""  # thay cho câu trả lời, vd "Chuyển cho chủ nhân tự trả lời"
     context: str = ""  # tình huống, vd "nếu người kia tiếp tục thể hiện sự mệt mỏi thực sự"
 
 
@@ -94,11 +95,15 @@ class RelationshipLevel(BaseModel):
 
     id: str
     name: str
+    # true: chỉ áp dụng khi chủ nhân tự gán; agent không bao giờ tự gợi ý mức này.
+    requires_owner_confirmation: bool = False
+    condition: str = ""
     goal: str = ""
     behaviors: list[str] = Field(default_factory=list)
     allowed_topics: list[str] = Field(default_factory=list)
     forbidden_topics: list[str] = Field(default_factory=list)
     when_pushed: str = ""
+    limits: list[str] = Field(default_factory=list)
     caring: list[str] = Field(default_factory=list)
     when_judged: list[str] = Field(default_factory=list)
     # Mục bổ sung tuỳ ý: {"Tên mục": [ý 1, ý 2]}
@@ -108,10 +113,13 @@ class RelationshipLevel(BaseModel):
 
     def to_prompt(self, owner: str) -> str:
         parts = [f"Mức quan hệ hiện tại: {self.name}"]
+        if self.condition:
+            parts.append(f"Điều kiện áp dụng: {self.condition}")
         if self.goal:
             parts.append(f"Mục tiêu: {self.goal}")
         for title, items in [("Hành vi", self.behaviors), ("Chủ đề có thể nói", self.allowed_topics),
                              ("Chủ đề KHÔNG được nói", self.forbidden_topics),
+                             ("Những giới hạn vẫn tồn tại", self.limits),
                              ("Cách quan tâm người khác", self.caring), ("Khi bị đánh giá", self.when_judged),
                              *self.sections.items(), ("Luật", self.rules)]:
             if items:
@@ -120,7 +128,8 @@ class RelationshipLevel(BaseModel):
             parts.append(f"Khi bị hỏi quá sâu: {self.when_pushed}")
         if self.examples:
             parts.append("Ví dụ (học tinh thần, không chép nguyên văn):\n" + "\n".join(
-                (f"- ({e.context})\n  " if e.context else "- ") + f"Đối phương: {e.them}\n  {owner}: {e.me}"
+                (f"- ({e.context})\n  " if e.context else "- ") + f"Đối phương: {e.them}\n  "
+                + (f"{owner}: {e.me}" if e.me else f"Hành động: {e.action}")
                 for e in self.examples))
         return "\n\n".join(parts)
 

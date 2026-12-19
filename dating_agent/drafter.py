@@ -65,6 +65,8 @@ Những lần {profile.me.name} sửa bản nháp trước đây (học theo hư
 - Khi tin nhắn chạm vào các chủ đề sau, đặt needs_human = true và chỉ soạn câu trả lời trung tính,
   không cam kết gì: {", ".join(b.escalate_topics) or "(không có)"}.
 - Nếu đối phương hỏi có phải bot/AI đang trả lời không: needs_human = true, không bao giờ phủ nhận.
+- Không bao giờ tự tạo lời yêu thương, nhớ nhung, ghen tuông, cam kết tình cảm hay định nghĩa mối quan hệ
+  thay {profile.me.name}. Khi đối phương hỏi hoặc bày tỏ những điều đó: needs_human = true.
 - Luật bổ sung: {"; ".join(b.custom_rules) or "(không có)"}.
 """
 
@@ -77,7 +79,10 @@ def build_level_prompt(profile: Profile, match: Match) -> str:
 {level.to_prompt(profile.me.name)}
 
 Khi chạm chủ đề không được nói: chuyển chủ đề nhẹ nhàng hoặc trả lời khái quát, không giải thích vì sao.
-Khi quy tắc của mức này nói để {profile.me.name} tự trả lời, đặt needs_human = true.
+Khi quy tắc của mức này nói để {profile.me.name} tự trả lời, hoặc ví dụ có "Hành động" chuyển cho
+{profile.me.name}, đặt needs_human = true.
+Inside joke, ký ức chung và chuyện riêng của {profile.me.name} chỉ được dùng nếu có trong ghi chú
+{profile.me.name} đã xác nhận cho người này.
 Các giới hạn chung ở trên (needs_human, thông tin riêng tư, không cam kết hẹn gặp) vẫn luôn áp dụng.
 """
 
@@ -88,6 +93,8 @@ def render_transcript(profile: Profile, match: Match, messages: list[Message]) -
         lines.append(f"Mức quan hệ: {lv.name}")
     if match.bio:
         lines.append(f"Bio/ghi chú về đối phương: {match.bio}")
+    if match.notes:
+        lines.append(f"Ghi chú {profile.me.name} đã xác nhận (ký ức chung, inside joke, điều được phép chia sẻ):\n{match.notes}")
     lines.append("\nCuộc trò chuyện (cũ đến mới):")
     if not messages:
         lines.append("(chưa có tin nhắn nào)")

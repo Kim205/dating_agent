@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS matches (
     bio TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active',
     level TEXT,
+    notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -58,6 +59,8 @@ class Match:
     bio: str
     status: str
     level: str | None = None
+    # Ghi chú do chủ nhân xác nhận: ký ức chung, inside joke, điều được phép chia sẻ với người này.
+    notes: str = ""
 
 
 @dataclass
@@ -88,9 +91,11 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         cols = {r["name"] for r in self.db.execute("PRAGMA table_info(matches)")}
-        if "level" not in cols:  # DB tạo từ bản cũ
-            self.db.execute("ALTER TABLE matches ADD COLUMN level TEXT")
-            self.db.commit()
+        # DB tạo từ bản cũ: thêm cột còn thiếu.
+        for col, ddl in [("level", "level TEXT"), ("notes", "notes TEXT NOT NULL DEFAULT ''")]:
+            if col not in cols:
+                self.db.execute(f"ALTER TABLE matches ADD COLUMN {ddl}")
+        self.db.commit()
 
     # ---- matches ----
     def add_match(self, name: str, app: str = "", bio: str = "") -> Match:
@@ -109,11 +114,16 @@ class Store:
 
     @staticmethod
     def _match(r: sqlite3.Row) -> Match:
-        return Match(r["id"], r["name"], r["app"], r["bio"], r["status"], r["level"])
+        return Match(r["id"], r["name"], r["app"], r["bio"], r["status"], r["level"], r["notes"])
 
     def set_match_level(self, name: str, level: str) -> None:
         self.get_match(name)
         self.db.execute("UPDATE matches SET level = ? WHERE name = ?", (level, name))
+        self.db.commit()
+
+    def set_match_notes(self, name: str, notes: str) -> None:
+        self.get_match(name)
+        self.db.execute("UPDATE matches SET notes = ? WHERE name = ?", (notes.strip(), name))
         self.db.commit()
 
     def list_matches(self, include_closed: bool = False) -> list[Match]:
