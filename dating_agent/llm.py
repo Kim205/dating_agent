@@ -13,7 +13,7 @@ DEFAULT_MODEL = os.environ.get("DATING_AGENT_MODEL", "claude-opus-5-5")
 
 
 class LLM(Protocol):
-    def parse(self, *, system: str, user: str, schema: type[T], effort: str = "medium") -> T: ...
+    def parse(self, *, system: str | list[str], user: str, schema: type[T], effort: str = "medium") -> T: ...
 
 
 class RefusedError(RuntimeError):
@@ -29,7 +29,12 @@ class ClaudeLLM:
         self.model = model
         self.client = client or anthropic.Anthropic()
 
-    def parse(self, *, system: str, user: str, schema: type[T], effort: str = "medium") -> T:
+    def parse(self, *, system: str | list[str], user: str, schema: type[T], effort: str = "medium") -> T:
+        parts = [system] if isinstance(system, str) else [x for x in system if x]
+        # Phần đầu (hồ sơ) ổn định giữa các lần gọi nên được cache; phần sau (vd mức quan hệ
+        # của từng người) thay đổi theo đối tượng nên để sau điểm cache.
+        blocks = [{"type": "text", "text": parts[0], "cache_control": {"type": "ephemeral"}}]
+        blocks += [{"type": "text", "text": x} for x in parts[1:]]
         response = self.client.beta.messages.parse(
             model=self.model,
             max_tokens=16000,
@@ -37,8 +42,7 @@ class ClaudeLLM:
             fallbacks="default",
             thinking={"type": "adaptive"},
             output_config={"effort": effort},
-            # Hồ sơ cá nhân là phần lớn và ổn định của prompt: cache lại để rẻ và nhanh hơn.
-            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            system=blocks,
             messages=[{"role": "user", "content": user}],
             output_format=schema,
         )

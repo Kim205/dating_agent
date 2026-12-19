@@ -26,6 +26,10 @@ class DraftReq(BaseModel):
     hint: str = ""
 
 
+class LevelReq(BaseModel):
+    level: str
+
+
 class ApproveReq(BaseModel):
     variant: int = 1
     edited_text: str | None = None
@@ -65,7 +69,17 @@ def create_app(app_ctx: App | None = None) -> FastAPI:
             "messages": [x.__dict__ for x in ctx.store.messages(m.id)],
             "drafts": [d.__dict__ for d in ctx.store.pending_drafts() if d.match_id == m.id],
             "assessment": ctx.store.latest_assessment(m.id),
+            "levels": [{"id": lv.id, "name": lv.name} for lv in ctx.profile.relationship_levels],
+            "level": (lv.id if (lv := ctx.profile.level(m.level)) else None),
         }
+
+    @api.post("/api/matches/{name}/level")
+    def set_level(name: str, body: LevelReq):
+        match_or_404(name)
+        if body.level not in {lv.id for lv in ctx.profile.relationship_levels}:
+            raise HTTPException(400, f"Không có mức '{body.level}'")
+        ctx.store.set_match_level(name, body.level)
+        return {"ok": True}
 
     @api.post("/api/matches/{name}/messages")
     def add_messages(name: str, body: Paste):
@@ -147,7 +161,7 @@ async function loadList(){
  const rows=await j('/api/report');
  document.getElementById('list').innerHTML=rows.map(r=>`<div class="card m ${r.name===cur?'sel':''}" data-n="${esc(r.name)}">
   <span class="score">${r.score??'--'}</span><b>${esc(r.name)}</b> <span class="muted">${esc(r.app)}</span>
-  <div class="muted">${esc(r.stage)}${r.stale?' · cần đánh giá lại':''} · ${r.messages} tin${r.waiting_on==='bạn'?' · <b>đến lượt bạn</b>':''}${r.pending_drafts?' · '+r.pending_drafts+' nháp':''}</div>
+  <div class="muted">${esc(r.stage)}${r.level?' · '+esc(r.level):''}${r.stale?' · cần đánh giá lại':''} · ${r.messages} tin${r.waiting_on==='bạn'?' · <b>đến lượt bạn</b>':''}${r.pending_drafts?' · '+r.pending_drafts+' nháp':''}</div>
   ${r.red_flags.length?`<div class="flag">⚠ ${esc(r.red_flags.join('; '))}</div>`:''}</div>`).join('');
  document.querySelectorAll('.m').forEach(e=>e.onclick=()=>{cur=e.dataset.n;loadList();loadDetail()});
 }
@@ -161,6 +175,7 @@ async function loadDetail(){
  const a=d.assessment;
  document.getElementById('detail').innerHTML=`
  <div class="card"><b>${esc(d.match.name)}</b> <span class="muted">${esc(d.match.app)} · ${esc(d.match.bio)}</span>
+  ${d.levels.length?`<div>Mức quan hệ: <select onchange="setLevel(this.value)">${d.levels.map(l=>`<option value="${esc(l.id)}" ${l.id===d.level?'selected':''}>${esc(l.name)}</option>`).join('')}</select></div>`:''}
   <div style="margin-top:8px">${d.messages.map(m=>`<div class="msg ${m.sender}">${esc(m.text)}</div>`).join('')||'<div class="muted">Chưa có tin nhắn.</div>'}</div></div>
  <div class="card"><b>Dán tin nhắn mới của đối phương</b>
   <textarea id="paste" rows="3" placeholder="Dán tin nhắn. Nhiều dòng dạng 'Tên: nội dung' cũng được, dòng 'Me:' là của bạn."></textarea>
@@ -181,13 +196,15 @@ async function loadDetail(){
   ${a.green_flags.length?`<p>👍 ${esc(a.green_flags.join('; '))}</p>`:''}
   ${(a.red_flags.length||a.dealbreaker_hits.length)?`<p class="flag">⚠ ${esc(a.red_flags.concat(a.dealbreaker_hits).join('; '))}</p>`:''}
   ${a.open_questions.length?`<p class="muted">Nên tìm hiểu: ${esc(a.open_questions.join('; '))}</p>`:''}
-  <p><b>Bước tiếp theo:</b> ${esc(a.next_step)}</p>`:''}
+  <p><b>Bước tiếp theo:</b> ${esc(a.next_step)}</p>
+  ${a.suggested_level&&a.suggested_level!==d.level?`<p>Gợi ý chuyển mức quan hệ: <b>${esc((d.levels.find(l=>l.id===a.suggested_level)||{name:a.suggested_level}).name)}</b> <button data-l="${esc(a.suggested_level)}" onclick="setLevel(this.dataset.l)">Đồng ý</button></p>`:''}`:''}
  </div>`;
 }
 async function addMsg(sender){const t=paste.value.trim();if(!t)return;await post(`/api/matches/${encodeURIComponent(cur)}/messages`,{text:t,sender});loadList();loadDetail()}
 async function mkDraft(){bd.disabled=true;bd.textContent='Đang soạn...';try{await post(`/api/matches/${encodeURIComponent(cur)}/draft`,{hint:hint.value})}catch(e){alertBox(e)}loadList();loadDetail()}
 async function approve(id,v,txt){try{const r=await post(`/api/drafts/${id}/approve`,{variant:v,edited_text:txt??null});await navigator.clipboard?.writeText(r.final).catch(()=>{});loadList();await loadDetail();alertBox('Đã duyệt và copy vào clipboard. Dán sang app để gửi.')}catch(e){alertBox(e)}}
 function edit(id,v,btn){const box=btn.parentElement;const orig=box.firstChild.textContent;box.innerHTML=`<textarea rows="3">${esc(orig)}</textarea><button class="primary">Duyệt bản đã sửa</button>`;box.querySelector('button').onclick=()=>approve(id,v,box.querySelector('textarea').value)}
+async function setLevel(l){try{await post(`/api/matches/${encodeURIComponent(cur)}/level`,{level:l})}catch(e){alertBox(e)}loadList();loadDetail()}
 async function reject(id){await post(`/api/drafts/${id}/reject`);loadList();loadDetail()}
 async function assess(){ba.disabled=true;ba.textContent='Đang đánh giá...';try{await post(`/api/matches/${encodeURIComponent(cur)}/assess`)}catch(e){alertBox(e)}loadList();loadDetail()}
 loadList();

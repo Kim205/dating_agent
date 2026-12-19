@@ -83,6 +83,40 @@ class Personality(BaseModel):
         )
 
 
+class Example(BaseModel):
+    them: str
+    me: str
+
+
+class RelationshipLevel(BaseModel):
+    """Cách cư xử theo mức độ thân với từng người (người lạ, đang tìm hiểu, ...)."""
+
+    id: str
+    name: str
+    goal: str = ""
+    behaviors: list[str] = Field(default_factory=list)
+    allowed_topics: list[str] = Field(default_factory=list)
+    forbidden_topics: list[str] = Field(default_factory=list)
+    when_pushed: str = ""
+    examples: list[Example] = Field(default_factory=list)
+    rules: list[str] = Field(default_factory=list)
+
+    def to_prompt(self, owner: str) -> str:
+        parts = [f"Mức quan hệ hiện tại: {self.name}"]
+        if self.goal:
+            parts.append(f"Mục tiêu: {self.goal}")
+        for title, items in [("Hành vi", self.behaviors), ("Chủ đề có thể nói", self.allowed_topics),
+                             ("Chủ đề KHÔNG được nói", self.forbidden_topics), ("Luật", self.rules)]:
+            if items:
+                parts.append(f"{title}:\n" + "\n".join(f"- {x}" for x in items))
+        if self.when_pushed:
+            parts.append(f"Khi bị hỏi quá sâu: {self.when_pushed}")
+        if self.examples:
+            parts.append("Ví dụ (học tinh thần, không chép nguyên văn):\n" + "\n".join(
+                f"- Đối phương: {e.them}\n  {owner}: {e.me}" for e in self.examples))
+        return "\n\n".join(parts)
+
+
 class Boundaries(BaseModel):
     private_info: list[str] = Field(default_factory=list)
     escalate_topics: list[str] = Field(default_factory=list)
@@ -96,6 +130,7 @@ class Profile(BaseModel):
     compatibility_criteria: list[Criterion] = Field(default_factory=list)
     voice: Voice = Field(default_factory=Voice)
     personality: Personality = Field(default_factory=Personality)
+    relationship_levels: list[RelationshipLevel] = Field(default_factory=list)
     boundaries: Boundaries = Field(default_factory=Boundaries)
 
     @classmethod
@@ -103,8 +138,15 @@ class Profile(BaseModel):
         with open(path, encoding="utf-8") as f:
             return cls.model_validate(yaml.safe_load(f))
 
+    def level(self, level_id: str | None) -> RelationshipLevel | None:
+        """Mức quan hệ theo id; không có thì lấy mức đầu tiên (thường là người lạ)."""
+        for lv in self.relationship_levels:
+            if lv.id == level_id:
+                return lv
+        return self.relationship_levels[0] if self.relationship_levels else None
+
     def to_prompt_yaml(self, *, include_voice: bool = True) -> str:
         # Tính cách được đưa vào prompt riêng, kèm quy tắc không tiết lộ.
-        exclude = {"personality"} | (set() if include_voice else {"voice"})
+        exclude = {"personality", "relationship_levels"} | (set() if include_voice else {"voice"})
         data = self.model_dump(exclude=exclude)
         return yaml.safe_dump(data, allow_unicode=True, sort_keys=False)

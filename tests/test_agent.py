@@ -33,10 +33,12 @@ class FakeLLM:
                 assessor.CriterionScore(name="Sở thích chung", score=9, evidence="cùng thích chạy bộ", known=True),
             ],
             green_flags=["hỏi lại"], red_flags=[], dealbreaker_hits=[],
-            open_questions=["công việc"], next_step="Hỏi về công việc",
+            open_questions=["công việc"], next_step="Hỏi về công việc", suggested_level="getting_to_know",
         )
 
     def parse(self, *, system, user, schema, effort="medium"):
+        if isinstance(system, list):
+            system = "\n".join(system)
         self.calls.append({"system": system, "user": user, "schema": schema, "effort": effort})
         return self.draft if schema is drafter.DraftOutput else self.assessment
 
@@ -166,3 +168,46 @@ def test_profile_without_personality_still_works(tmp_path):
     p = Profile.model_validate({"me": {"name": "A"}})
     assert p.personality.is_empty() and p.voice.to_prompt() == "(chưa có)"
     assert "BÍ MẬT" not in drafter.build_system_prompt(p, [])
+
+
+def test_relationship_levels(ctx, tmp_path):
+    profile, store, llm = ctx
+    assert profile.level(None).id == "strangers"  # mặc định là mức đầu tiên
+    drafter.draft_reply(store, llm, profile, "Linh")
+    system = llm.calls[-1]["system"]
+    assert "Mức quan hệ với Linh" in system and "01 — Người lạ" in system
+    assert "Để mình xem lịch đã nhé." in system and "tài chính cá nhân" in system
+
+    store.set_match_level("Linh", "getting_to_know")
+    assert store.get_match("Linh").level == "getting_to_know"
+    drafter.draft_reply(store, llm, profile, "Linh")
+    assert "02 — Đang tìm hiểu" in llm.calls[-1]["system"]
+
+    a = assessor.assess(store, llm, profile, "Linh")
+    assert a["suggested_level"] == "getting_to_know"
+    assert "id=strangers" in llm.calls[-1]["system"]
+    assert assessor.pipeline_report(store, profile)[0]["level"] == "02 — Đang tìm hiểu"
+
+
+def test_old_database_gets_level_column(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE matches (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, app TEXT NOT NULL DEFAULT '',"
+                " bio TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL)")
+    con.execute("INSERT INTO matches (name, created_at) VALUES ('X', 'now')")
+    con.commit(); con.close()
+    store = Store(db)
+    assert store.get_match("X").level is None
+    store.set_match_level("X", "strangers")
+    assert store.get_match("X").level == "strangers"
+
+
+def test_web_set_level(ctx):
+    from dating_agent.web import create_app
+    profile, store, llm = ctx
+    client = TestClient(create_app(App(profile, store, llm)))
+    assert client.get("/api/matches/Linh").json()["level"] == "strangers"
+    assert client.post("/api/matches/Linh/level", json={"level": "nope"}).status_code == 400
+    assert client.post("/api/matches/Linh/level", json={"level": "getting_to_know"}).status_code == 200
+    assert client.get("/api/matches/Linh").json()["level"] == "getting_to_know"

@@ -53,6 +53,9 @@ class AssessmentOutput(BaseModel):
     dealbreaker_hits: list[str] = Field(description="Các dealbreaker của chủ nhân đã bị chạm, kèm dẫn chứng")
     open_questions: list[str] = Field(description="Những điều quan trọng chưa biết, nên tìm hiểu tiếp")
     next_step: str = Field(description="Gợi ý bước tiếp theo cho chủ nhân")
+    suggested_level: str = Field(
+        description="id của mức quan hệ nên áp dụng tiếp theo (giữ nguyên nếu chưa nên đổi); để trống nếu hồ sơ không có mức nào"
+    )
 
 
 def build_system_prompt(profile: Profile) -> str:
@@ -66,12 +69,17 @@ Dùng phần này để đánh giá đối phương có hợp với cách {profi
 không gian riêng, phản ứng thế nào khi {profile.me.name} chia sẻ (thấu hiểu hay phán xét), có bắt được sự
 hài hước, có quan tâm tự nhiên mà không truy hỏi. Báo cáo này chỉ {profile.me.name} đọc.
 """
+    levels = ""
+    if profile.relationship_levels:
+        levels = "\n# Các mức quan hệ (chủ nhân tự quyết khi nào chuyển mức)\n" + "\n".join(
+            f"- id={lv.id}: {lv.name}. {lv.goal}" for lv in profile.relationship_levels
+        ) + "\nChỉ gợi ý lên mức khi đối phương đã thể hiện đủ tin cậy theo cách nhìn nhận quan hệ của chủ nhân.\n"
     return f"""Bạn là cố vấn hẹn hò khách quan cho {profile.me.name}. Đọc cuộc trò chuyện với một đối tượng và
 đánh giá mức độ phù hợp dựa trên hồ sơ và tiêu chí của {profile.me.name}.
 
 # Hồ sơ và tiêu chí của {profile.me.name}
 {profile.to_prompt_yaml(include_voice=False)}
-{personality}
+{personality}{levels}
 # Nguyên tắc
 - Chỉ dựa vào những gì có trong cuộc trò chuyện và bio. Không suy diễn quá mức.
 - Chấm từng tiêu chí trong compatibility_criteria thang 0-10. Nếu chưa đủ thông tin, đặt known=false
@@ -112,7 +120,9 @@ def assess(store: Store, llm: LLM, profile: Profile, match_name: str) -> dict:
     messages = store.messages(match.id)
     out = llm.parse(
         system=build_system_prompt(profile),
-        user=render_transcript(profile, match, messages) + "\n\nHãy đánh giá.",
+        user=render_transcript(profile, match, messages)
+        + f"\nid mức quan hệ hiện tại: {lv.id if (lv := profile.level(match.level)) else '(không có)'}"
+        + "\n\nHãy đánh giá.",
         schema=AssessmentOutput,
         effort="high",
     )
@@ -131,8 +141,10 @@ def pipeline_report(store: Store, profile: Profile) -> list[dict]:
         msgs = store.messages(m.id)
         a = store.latest_assessment(m.id)
         pending = sum(1 for d in store.pending_drafts() if d.match_id == m.id)
+        lv = profile.level(m.level)
         rows.append({
             "name": m.name,
+            "level": lv.name if lv else "",
             "app": m.app,
             "messages": len(msgs),
             "waiting_on": "" if not msgs else ("bạn" if msgs[-1].sender == "them" else m.name),

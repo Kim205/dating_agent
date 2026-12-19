@@ -56,6 +56,8 @@ def _print_assessment(name: str, a: dict) -> None:
             for x in a[key]:
                 print(f"  - {x}")
     print(f"\nBước tiếp theo: {a['next_step']}")
+    if a.get("suggested_level"):
+        print(f"Mức quan hệ gợi ý: {a['suggested_level']}  (đổi bằng: dating-agent level {name} <id>)")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -68,6 +70,9 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("list", help="Danh sách đối tượng")
     s = sub.add_parser("close", help="Ngừng theo dõi một đối tượng")
     s.add_argument("name")
+    sub.add_parser("levels", help="Các mức quan hệ trong hồ sơ")
+    s = sub.add_parser("level", help="Đặt mức quan hệ cho một đối tượng")
+    s.add_argument("name"); s.add_argument("level_id")
     s = sub.add_parser("msg", help="Ghi lại một tin nhắn của đối phương (hoặc của bạn với --me)")
     s.add_argument("name"); s.add_argument("text"); s.add_argument("--me", action="store_true")
     s = sub.add_parser("paste", help="Dán cả đoạn hội thoại từ stdin (dòng 'Tên: nội dung')")
@@ -110,7 +115,16 @@ def main(argv: list[str] | None = None) -> None:
         store.add_match(a.name, a.app, a.bio); print(f"Đã thêm {a.name}.")
     elif a.cmd == "list":
         for m in store.list_matches():
-            print(f"- {m.name} ({m.app or '?'}): {len(store.messages(m.id))} tin")
+            lv = profile.level(m.level)
+            print(f"- {m.name} ({m.app or '?'}): {len(store.messages(m.id))} tin{' · ' + lv.name if lv else ''}")
+    elif a.cmd == "levels":
+        for lv in profile.relationship_levels:
+            print(f"- {lv.id}: {lv.name}. {lv.goal}")
+    elif a.cmd == "level":
+        ids = [lv.id for lv in profile.relationship_levels]
+        if a.level_id not in ids:
+            raise SystemExit(f"Không có mức '{a.level_id}'. Các mức: {', '.join(ids) or '(chưa khai báo)'}")
+        store.set_match_level(a.name, a.level_id); print(f"Đã đặt {a.name} ở mức {a.level_id}.")
     elif a.cmd == "close":
         store.set_match_status(a.name, "closed"); print(f"Đã ngừng theo dõi {a.name}.")
     elif a.cmd == "msg":
@@ -145,7 +159,8 @@ def main(argv: list[str] | None = None) -> None:
         for r in rows:
             score = f"{r['score']}/100" if r["score"] is not None else "--"
             stale = " (cần đánh giá lại)" if r["stale"] else ""
-            print(f"\n{r['name']} [{r['app'] or '?'}] {score} · {r['stage']}{stale}")
+            lvl = f" · {r['level']}" if r["level"] else ""
+            print(f"\n{r['name']} [{r['app'] or '?'}] {score} · {r['stage']}{lvl}{stale}")
             print(f"  {r['messages']} tin · đang chờ: {r['waiting_on'] or '-'} · nháp chờ duyệt: {r['pending_drafts']}")
             if r["red_flags"]:
                 print(f"  ⚠ {'; '.join(r['red_flags'])}")

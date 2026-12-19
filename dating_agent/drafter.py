@@ -69,8 +69,22 @@ Những lần {profile.me.name} sửa bản nháp trước đây (học theo hư
 """
 
 
+def build_level_prompt(profile: Profile, match: Match) -> str:
+    level = profile.level(match.level)
+    if level is None:
+        return ""
+    return f"""# Mức quan hệ với {match.name} (bắt buộc tuân theo, ưu tiên hơn các gợi ý phong cách)
+{level.to_prompt(profile.me.name)}
+
+Khi chạm chủ đề không được nói: chuyển chủ đề nhẹ nhàng hoặc trả lời khái quát, không giải thích vì sao.
+Các giới hạn chung ở trên (needs_human, thông tin riêng tư, không cam kết hẹn gặp) vẫn luôn áp dụng.
+"""
+
+
 def render_transcript(profile: Profile, match: Match, messages: list[Message]) -> str:
     lines = [f"Đối phương: {match.name} (app: {match.app or 'không rõ'})"]
+    if (lv := profile.level(match.level)) is not None:
+        lines.append(f"Mức quan hệ: {lv.name}")
     if match.bio:
         lines.append(f"Bio/ghi chú về đối phương: {match.bio}")
     lines.append("\nCuộc trò chuyện (cũ đến mới):")
@@ -106,7 +120,7 @@ def draft_reply(store: Store, llm: LLM, profile: Profile, match_name: str, hint:
         task += f"\nChỉ dẫn thêm từ {profile.me.name}: {hint}"
 
     output = llm.parse(
-        system=build_system_prompt(profile, store.voice_corrections()),
+        system=[build_system_prompt(profile, store.voice_corrections()), build_level_prompt(profile, match)],
         user=render_transcript(profile, match, messages) + f"\n\n{task}",
         schema=DraftOutput,
         effort="medium",

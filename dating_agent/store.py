@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS matches (
     app TEXT NOT NULL DEFAULT '',
     bio TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active',
+    level TEXT,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -56,6 +57,7 @@ class Match:
     app: str
     bio: str
     status: str
+    level: str | None = None
 
 
 @dataclass
@@ -85,6 +87,10 @@ class Store:
         self.db = sqlite3.connect(str(path), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(matches)")}
+        if "level" not in cols:  # DB tạo từ bản cũ
+            self.db.execute("ALTER TABLE matches ADD COLUMN level TEXT")
+            self.db.commit()
 
     # ---- matches ----
     def add_match(self, name: str, app: str = "", bio: str = "") -> Match:
@@ -99,14 +105,23 @@ class Store:
         row = self.db.execute("SELECT * FROM matches WHERE name = ?", (name,)).fetchone()
         if row is None:
             raise KeyError(f"Không tìm thấy match '{name}'")
-        return Match(row["id"], row["name"], row["app"], row["bio"], row["status"])
+        return self._match(row)
+
+    @staticmethod
+    def _match(r: sqlite3.Row) -> Match:
+        return Match(r["id"], r["name"], r["app"], r["bio"], r["status"], r["level"])
+
+    def set_match_level(self, name: str, level: str) -> None:
+        self.get_match(name)
+        self.db.execute("UPDATE matches SET level = ? WHERE name = ?", (level, name))
+        self.db.commit()
 
     def list_matches(self, include_closed: bool = False) -> list[Match]:
         sql = "SELECT * FROM matches"
         if not include_closed:
             sql += " WHERE status = 'active'"
         rows = self.db.execute(sql + " ORDER BY id").fetchall()
-        return [Match(r["id"], r["name"], r["app"], r["bio"], r["status"]) for r in rows]
+        return [self._match(r) for r in rows]
 
     def set_match_status(self, name: str, status: str) -> None:
         self.db.execute("UPDATE matches SET status = ? WHERE name = ?", (status, name))

@@ -9,6 +9,7 @@ và tóm tắt, chấm điểm mức độ tương hợp với từng người b
 |---|---|
 | Nguồn tri thức là giọng văn và hiểu biết về bạn | `data/profile.yaml`: thông tin bản thân, tin nhắn mẫu, ghi chú phong cách. Mỗi lần bạn **sửa** một bản nháp, cặp (nháp, bản sửa) được lưu lại và đưa vào prompt lần sau, nên agent dần viết giống bạn hơn. |
 | Có giới hạn | Hai lớp. (1) Prompt: không bịa thông tin ngoài hồ sơ, không tiết lộ thông tin riêng tư, không cam kết thay bạn, không phủ nhận nếu bị hỏi có phải AI. (2) Code kiểm tra lại mọi bản nháp (`guardrails.py`): số điện thoại, email, link, số tài khoản, hẹn gặp, tiền bạc, chuyển sang Zalo/Telegram, nội dung nhạy cảm, độ dài. Tin nhắn đến cũng được soát dấu hiệu lừa đảo. |
+| Cư xử theo mức quan hệ | `relationship_levels` trong hồ sơ: mỗi mức (người lạ, đang tìm hiểu, ...) có mục tiêu, hành vi, chủ đề được và không được nói, cách né khi bị hỏi sâu, ví dụ. Mỗi người được gán một mức (mặc định mức đầu tiên); phần đánh giá gợi ý khi nào nên chuyển mức, bạn tự quyết. |
 | Draft và bạn approve | Mỗi lần soạn cho 2-3 phương án kèm lý do và cảnh báo. Bạn duyệt, sửa hoặc bỏ. Agent **không tự gửi** gì cả. |
 | Tóm tắt, tiến độ, đánh giá tương hợp | `assess`: tóm tắt, những điều đã biết, giai đoạn (mở đầu / tìm hiểu / thân hơn / có thể gặp / chững lại), điểm từng tiêu chí có dẫn chứng, điểm cộng, điểm đáng lo, dealbreaker, câu hỏi nên tìm hiểu tiếp, gợi ý bước tiếp theo. `report`: bảng xếp hạng tất cả đối tượng. |
 
@@ -51,6 +52,8 @@ dating-agent msg Linh "Chào bạn, cuối tuần bạn hay làm gì?"
 dating-agent paste Linh < hoithoai.txt     # nhiều dòng 'Tên: nội dung', dòng 'Me:' là của bạn
 dating-agent draft Linh --hint "hỏi về công việc"
 dating-agent approve 1 --variant 2          # hoặc --edit "nội dung bạn sửa"
+dating-agent levels                          # xem các mức quan hệ
+dating-agent level Linh getting_to_know      # chuyển mức cho Linh
 dating-agent assess Linh
 dating-agent report
 ```
