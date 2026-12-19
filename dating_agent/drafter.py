@@ -77,6 +77,7 @@ def build_level_prompt(profile: Profile, match: Match) -> str:
 {level.to_prompt(profile.me.name)}
 
 Khi chạm chủ đề không được nói: chuyển chủ đề nhẹ nhàng hoặc trả lời khái quát, không giải thích vì sao.
+Khi quy tắc của mức này nói để {profile.me.name} tự trả lời, đặt needs_human = true.
 Các giới hạn chung ở trên (needs_human, thông tin riêng tư, không cam kết hẹn gặp) vẫn luôn áp dụng.
 """
 

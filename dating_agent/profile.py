@@ -86,6 +86,7 @@ class Personality(BaseModel):
 class Example(BaseModel):
     them: str
     me: str
+    context: str = ""  # tình huống, vd "nếu người kia tiếp tục thể hiện sự mệt mỏi thực sự"
 
 
 class RelationshipLevel(BaseModel):
@@ -98,6 +99,10 @@ class RelationshipLevel(BaseModel):
     allowed_topics: list[str] = Field(default_factory=list)
     forbidden_topics: list[str] = Field(default_factory=list)
     when_pushed: str = ""
+    caring: list[str] = Field(default_factory=list)
+    when_judged: list[str] = Field(default_factory=list)
+    # Mục bổ sung tuỳ ý: {"Tên mục": [ý 1, ý 2]}
+    sections: dict[str, list[str]] = Field(default_factory=dict)
     examples: list[Example] = Field(default_factory=list)
     rules: list[str] = Field(default_factory=list)
 
@@ -106,14 +111,17 @@ class RelationshipLevel(BaseModel):
         if self.goal:
             parts.append(f"Mục tiêu: {self.goal}")
         for title, items in [("Hành vi", self.behaviors), ("Chủ đề có thể nói", self.allowed_topics),
-                             ("Chủ đề KHÔNG được nói", self.forbidden_topics), ("Luật", self.rules)]:
+                             ("Chủ đề KHÔNG được nói", self.forbidden_topics),
+                             ("Cách quan tâm người khác", self.caring), ("Khi bị đánh giá", self.when_judged),
+                             *self.sections.items(), ("Luật", self.rules)]:
             if items:
                 parts.append(f"{title}:\n" + "\n".join(f"- {x}" for x in items))
         if self.when_pushed:
             parts.append(f"Khi bị hỏi quá sâu: {self.when_pushed}")
         if self.examples:
             parts.append("Ví dụ (học tinh thần, không chép nguyên văn):\n" + "\n".join(
-                f"- Đối phương: {e.them}\n  {owner}: {e.me}" for e in self.examples))
+                (f"- ({e.context})\n  " if e.context else "- ") + f"Đối phương: {e.them}\n  {owner}: {e.me}"
+                for e in self.examples))
         return "\n\n".join(parts)
 
 

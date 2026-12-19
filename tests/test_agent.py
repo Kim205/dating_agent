@@ -211,3 +211,24 @@ def test_web_set_level(ctx):
     assert client.post("/api/matches/Linh/level", json={"level": "nope"}).status_code == 400
     assert client.post("/api/matches/Linh/level", json={"level": "getting_to_know"}).status_code == 200
     assert client.get("/api/matches/Linh").json()["level"] == "getting_to_know"
+
+
+def test_level_extra_sections_and_example_context():
+    from dating_agent.profile import RelationshipLevel
+    lv = RelationshipLevel.model_validate({
+        "id": "friends", "name": "02", "caring": ["Đùa trước"], "when_judged": ["Phản biện ngắn"],
+        "sections": {"Khác": ["ý A"]},
+        "examples": [{"context": "nếu mệt thật", "them": "...", "me": "Nay có chuyện gì à?"}],
+    })
+    text = lv.to_prompt("Kim")
+    for part in ["Cách quan tâm người khác:\n- Đùa trước", "Khi bị đánh giá:\n- Phản biện ngắn", "Khác:\n- ý A",
+                 "(nếu mệt thật)", "Kim: Nay có chuyện gì à?"]:
+        assert part in text
+
+
+def test_real_profile_file_loads_if_present():
+    path = Path("/mnt/project-files/dating_agent/profile.yaml")
+    if not path.exists():
+        pytest.skip("chỉ có trên máy dự án")
+    p = Profile.load(path)
+    assert [lv.id for lv in p.relationship_levels][:2] == ["strangers", "friends"]
